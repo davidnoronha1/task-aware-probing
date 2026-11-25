@@ -1,3 +1,5 @@
+import hashlib
+
 import numpy as np
 import pytest
 
@@ -63,3 +65,30 @@ def test_splayed_push_restores_grip_contact():
     run_task("push_to_target", 35, theta, np.random.default_rng(8), cfg)
     after = run_probe("tilt", theta, np.random.default_rng(4), cfg)
     np.testing.assert_array_equal(before.seq, after.seq)
+
+
+@pytest.mark.parametrize("task,digest", [
+    ("lift_place", "0d1ccb3b305b512844ba1436ec0f39e8a36676eae4dc6aeffed5515c3c4c4d63"),
+    ("push_to_target", "5f8926bbcf17f17b3c7700cae2a1ce46b5c18a80bcfe991ee2b29402d5344830"),
+    ("carry_tilt", "30250a149330ba00332938284ecaee20bc0d4b12ee74160cc40aab2de7e534bc"),
+])
+def test_frozen_action_table(task, digest):
+    """Library action indices refer to the exact float64 rows in commit 1a6b764."""
+    table = action_table(task, load_config())
+    assert table.shape == (54 if task == "carry_tilt" else 60, 3)
+    assert hashlib.sha256(table.astype("<f8").tobytes()).hexdigest() == digest
+
+
+@pytest.mark.parametrize("shape", ["bottle", "tall_box"])
+def test_tilt_resolves_weight_offset_under_pose_noise(shape):
+    """At fixed mass, adjacent CoM locations produce distinct wrist loads."""
+    cfg = load_config()
+    groups = []
+    for offset in (-.020, 0., .020):
+        theta = Theta(.34, .65, offset, 0., shape)
+        trials = [run_probe("tilt", theta, np.random.default_rng(seed), cfg)
+                  for seed in (4, 12, 341, 77)]
+        assert min(r.info["held_height_m"] for r in trials) > .020
+        groups.append([r.features[1] for r in trials])
+    for left, right in zip(groups, groups[1:]):
+        assert min(left) > max(right)
