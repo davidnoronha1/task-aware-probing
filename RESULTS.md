@@ -2,6 +2,30 @@
 
 Running notes on experiments, newest first. Raw outputs live in `$DATA_ROOT/results/` (not tracked).
 
+## 2026-11-25 — Test set, particle filter, live simulation, nominal world (`test_pf_sim_nominal`)
+
+Setup:
+- Belief = `train.npz`, restricted to the visible shape.
+- Truth = `test.npz` (500 objects per shape).
+- Probes **and** task execution run in live simulation, so every method, the oracle included, is scored on fresh runs. 58,500 episodes in 7.4 min.
+
+| Task | No probing | Probe everything (cost 3.5) | Task-aware | Information gain | Oracle (fresh runs) |
+| --- | --- | --- | --- | --- | --- |
+| Lift and place | 48.8% | 81.6% | 82.1% (3.15) · 81.1% (2.47) · **80.0% (1.97)** | 81.3% (3.25) · 80.0% (2.71) · **73.9% (1.86)** | 83.3% |
+| Push to target | 55.7% | 76.7% | 78.3% (2.56) · **77.9% (1.69)** · 75.9% (1.08) | 77.7% (3.27) · 77.1% (2.73) · **75.6% (1.85)** | 76.3% |
+| Carry and tilt | 47.5% | 67.0% | 69.6% (3.07) · 67.7% (2.32) · **65.8% (1.59)** | 69.3% (3.27) · 67.6% (2.71) · **64.0% (1.83)** | 81.3% |
+
+The number in brackets is the mean probe cost. Bold marks a pair at roughly matched cost.
+
+- **Scored on fresh runs, the oracle is barely ahead of probing,** except on carry and tilt. Task outcomes are intrinsically noisy: reset and pose noise matter as much as the hidden properties. On push, probing even edges out the oracle, whose action was chosen from a 2-run success estimate.
+- **Task-aware selection beats information gain at matched cost on every task.** Lift and place gains +6.1 points (cost about 1.9, CIs do not overlap); push gains +2.3 points at lower cost; carry and tilt gains +1.8 points at lower cost. At high budgets the methods converge.
+- **Probe choice depends on the task (RQ2).** At λ = 0.08:
+  - push to target almost never uses the tilt (43 of 3,000 probes);
+  - lift and carry use it far more (994 and 565).
+
+  Off-centre and centre pushes dominate overall, because they are cheap (cost 0.5) and informative about several properties at once.
+- Two-step lookahead adds nothing significant.
+
 ## 2026-11-25 — Validation sweep, particle filter, stored readings (`val_pf_library`)
 
 Setup:
