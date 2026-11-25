@@ -2,6 +2,34 @@
 
 Running notes on experiments, newest first. Raw outputs live in `$DATA_ROOT/results/` (not tracked).
 
+## 2026-11-25 — Transfer runs, first attempt (`test_pf_sim_gap_half`, `test_pf_sim_gap_full`, `heldout_pf_sim_nominal`)
+
+These runs used the old pooled-over-shapes sigma and the old tilt probe, so they are superseded. They are kept for the record.
+
+**The gap world at levels 0.5 and 1.0 is too harsh.** It breaks the controller, not just the inference:
+
+| Gap level | No-probe lift and place | Fixed lift and place | Oracle lift and place |
+| --- | --- | --- | --- |
+| 0.5 | 0.1% | 9% | 4% |
+
+- Push and carry also collapse, to 20–40%, for every method.
+- Probing cannot help when the task's execution itself fails.
+- **Next:** sweep lower gap levels (0.1–0.3). The reality-gap check only asks for a ≥10-point loss for the nominal-physics oracle.
+
+**On the held-out wide box, probing hurts.** Push to target scores 48% with no probing but about 6% with probing.
+
+Cause:
+- The grasp-based probes physically misbehave on the wide box. Small-lift and tilt within-object noise is about 20× the training shapes', and some features flip sign.
+- The belief, which covers all training shapes, then latches onto objects of the wrong shape.
+
+This is a real out-of-distribution failure. Before treating it as the result, either:
+- choose a milder held-out shape that the probes can actually handle; or
+- add a likelihood-outlier check that falls back to the prior.
+
+**Other fixes made after these runs:**
+- **Tilt probe:** pads now centred on the grasp. CoM-x variance reduction rose from about 20% to 88% on the bottle and tall box.
+- **Per-shape sigma:** the pooled sigma was dominated by erratic shapes, e.g. off-centre-push yaw sigma 1.8 against feature values of about 0.2.
+
 ## 2026-11-25 — Test set, particle filter, live simulation, nominal world (`test_pf_sim_nominal`)
 
 Setup:
