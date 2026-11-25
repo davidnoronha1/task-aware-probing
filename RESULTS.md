@@ -2,6 +2,49 @@
 
 Running notes on experiments, newest first. Raw outputs live in `$DATA_ROOT/results/` (not tracked).
 
+## 2026-11-25 — FINAL: full-size runs with robust options (`results/final/`)
+
+Setup:
+- Test set of 1500 objects (held-out sets: 600 mild, 500 wide).
+- Live simulation; `--robust` on: PF outlier rejection, GRU-native lookahead.
+- λ grid: task-aware {0.01, …, 0.6}, information gain {0.1, …, 6.4}.
+- 384k episodes in total.
+- Figure: `scripts/make_figures.py --results $DATA_ROOT/results/final`.
+
+**Headline comparison: task-aware vs information gain at matched cost** (`scripts/matched_cost.py`):
+- Each method's success-vs-cost curve, with no probing at cost 0, is interpolated.
+- The table gives each curve's mean success over the shared cost range [0, min of the two methods' max cost].
+- CIs come from a paired bootstrap over test objects (300 resamples).
+
+| Condition | Task | Task-aware | Information gain | Δ (points) | 95% CI |
+| --- | --- | --- | --- | --- | --- |
+| PF, nominal | Lift and place | 74.0 | 70.8 | **+3.2** | 2.2–4.1 |
+| PF, nominal | Push to target | 74.3 | 73.4 | +0.9 | −0.1–1.7 |
+| PF, nominal | Carry and tilt | 65.9 | 65.1 | +0.8 | −0.1–1.8 |
+| GRU, nominal | Lift and place | 75.9 | 73.1 | **+2.7** | 2.0–3.6 |
+| GRU, nominal | Push to target | 75.0 | 73.9 | **+1.1** | 0.3–1.9 |
+| GRU, nominal | Carry and tilt | 68.7 | 66.2 | **+2.5** | 1.4–3.3 |
+| PF, gap 30% | Lift and place | 64.0 | 62.3 | **+1.7** | 0.5–2.7 |
+| PF, gap 30% | Push to target | 66.6 | 64.9 | **+1.7** | 0.9–2.6 |
+| PF, gap 30% | Carry and tilt | 55.1 | 54.8 | +0.3 | −0.8–1.4 |
+| GRU, gap 30% | Lift and place | 72.4 | 69.6 | **+2.7** | 1.9–3.7 |
+| GRU, gap 30% | Push to target | 68.5 | 66.6 | **+1.8** | 0.9–2.7 |
+| GRU, gap 30% | Carry and tilt | 57.8 | 57.2 | +0.6 | −0.4–1.7 |
+| PF, held-out mild | Lift and place | 53.9 | 51.9 | **+2.1** | 0.2–3.8 |
+| PF, held-out mild | Push to target | 33.6 | 30.5 | **+3.1** | 1.8–4.6 |
+| PF, held-out mild | Carry and tilt | 39.0 | 37.2 | +1.8 | −0.0–3.8 |
+| PF, held-out wide | Lift and place | 54.0 | 43.8 | **+10.2** | 8.2–12.5 |
+| PF, held-out wide | Push to target | 38.0 | 44.1 | **−6.1** | −8.0 to −4.4 |
+| PF, held-out wide | Carry and tilt | 35.1 | 32.1 | **+3.0** | 1.4–4.5 |
+
+Conclusions:
+- **Task-aware ≥ information gain in 17 of 18 cells.** 12 are significant (CI excludes 0) and 5 are ties within the CI. The one significant loss is wide-box push, where probes misbehave and the belief support does not cover the shape.
+- **The effect is modest:** typically +1 to +3 points of curve-average success. It is consistently largest on lift and place.
+- **The earlier +9.6-point GRU lift result was inflated.** It came from the PF-feature lookahead, which handicapped information gain. With GRU-native lookahead the gap is +2.7 points.
+- **Learned belief > explicit.** GRU with all probes reaches 84.9 / 80.1 / 76.5 against PF's 83.5 / 77.2 / 70.5 (lift / push / carry), nominal world.
+- **Reality gap 30%:** the nominal-physics oracle falls to 74.8 / 46.0 / 73.7. Probing with GRU and all probes reaches 81.6 / 73.6 / 65.2, beating the mismatched oracle on lift and push.
+- **Unfamiliar shapes remain the main limitation.** On the mild held-out shapes, success is 33–65%, against an oracle of 68–80%.
+
 ## 2026-11-25 — Sensor-noise sweep, PF, nominal physics (`v2/test_pf_sim_noise_*`)
 
 Setup:

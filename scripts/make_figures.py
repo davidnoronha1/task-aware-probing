@@ -1,7 +1,7 @@
 """Headline figures from ladder summaries: success vs. probe cost, per task and condition.
 
 Each condition merges several run directories (a main ladder plus extra-lambda runs).
-Usage: scripts/make_figures.py --results $DATA_ROOT/results/v2 --out results/figures
+Usage: scripts/make_figures.py --results $DATA_ROOT/results/final --out results/figures
 """
 import argparse
 from pathlib import Path
@@ -13,11 +13,12 @@ import pandas as pd
 
 TASKS = ("lift_place", "push_to_target", "carry_tilt")
 TITLES = {"lift_place": "Lift and place", "push_to_target": "Push to target", "carry_tilt": "Carry and tilt"}
-CONDITIONS = {  # label -> run directories merged
-    "PF, nominal": ["test_pf_sim_nominal", "test_pf_sim_nominal_lo", "test_pf_sim_nominal_ig_hi"],
-    "GRU, nominal": ["test_gru_sim_nominal", "test_gru_sim_nominal_lo"],
-    "PF, gap 30%": ["test_pf_sim_reality_gap_030"],
-    "GRU, gap 30%": ["test_gru_sim_reality_gap_030"],
+CONDITIONS = {  # label -> run directories merged (final robust runs, results/final)
+    "PF, nominal": ["pf_test_nominal"],
+    "GRU, nominal": ["gru_test_nominal"],
+    "PF, gap 30%": ["pf_test_reality_gap_030"],
+    "GRU, gap 30%": ["gru_test_reality_gap_030"],
+    "PF, held-out wide box": ["pf_heldout_wide"],
 }
 CURVES = {"task_aware": ("Task-aware", "#c2410c", "o"), "info_gain": ("Information gain", "#2563eb", "s")}
 POINTS = {"none": ("No probing", "#6b7280", "x"), "random": ("Random", "#a3a3a3", "v"),
@@ -50,7 +51,7 @@ def main() -> None:
             for sel, (name, color, marker) in POINTS.items():
                 p = t[t.selector == sel]
                 if len(p):
-                    ax.errorbar(p.cost, 100 * p.success, yerr=[100 * (p.success - p.ci_low), 100 * (p.ci_high - p.success)],
+                    ax.errorbar(p.cost.to_numpy(), 100 * p.success.to_numpy(), yerr=[100 * (p.success - p.ci_low).to_numpy(), 100 * (p.ci_high - p.success).to_numpy()],
                                 fmt=marker, color=color, label=name, ms=7, capsize=2)
             ax.grid(alpha=.3)
             if row == 0:
