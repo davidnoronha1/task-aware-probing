@@ -5,3 +5,4 @@ __pycache__/
 *.npz
 *.pt
 .pytest_cache/
+.pip_tmp/
