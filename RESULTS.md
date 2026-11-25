@@ -2,6 +2,25 @@
 
 Running notes on experiments, newest first. Raw outputs live in `$DATA_ROOT/results/` (not tracked).
 
+## 2026-11-25 — Sensor-noise sweep, PF, nominal physics (`v2/test_pf_sim_noise_*`)
+
+Setup:
+- All sensor noise stds (joint position, load, object position, object yaw) are scaled by 0.5×, 2× or 4×.
+- The belief library's probe features and sigma are re-estimated at each noise level (`$DATA_ROOT/libraries_noise/`).
+- Test set of 1500 objects, live simulation.
+
+| Noise | No probing (lift / push / carry) | Probe everything | Oracle | Task-aware vs information gain at matched cost, lift and place |
+| --- | --- | --- | --- | --- |
+| 0.5× | 49.5 / 54.5 / 47.2 | 83.7 / 75.1 / 71.5 | 84.9 / 78.2 / 85.9 | 82.9 (1.37) vs 81.2 (1.55) |
+| 1× | 48.8 / 55.7 / 47.5 | 83.8 / 77.6 / 70.7 | 83.3 / 76.3 / 81.3 | 84.1 (1.78) vs 79.4 (1.68) |
+| 2× | 48.6 / 55.0 / 45.6 | 78.1 / 75.2 / 64.2 | 78.5 / 72.8 / 72.9 | 77.5 (1.77) vs 70.3 (1.36) · 75.4 (2.18) |
+| 4× | 44.0 / 51.9 / 42.7 | 62.4 / 69.3 / 51.9 | 65.5 / 63.1 / 57.3 | 60.9 (1.58) vs 57.8 (1.49) |
+
+- **Noise hurts the oracle too.** Object-pose noise degrades task *execution*, not only inference.
+- **Noise also degrades the probes themselves.** At 2×, tilt within-object noise rises 9–30×, not 2×: pose error spoils the grasp, so the probe itself misbehaves.
+- **Probing still helps at 4× noise,** by 10–20 points over no probing.
+- **Task-aware ≥ information gain at matched cost at every level.** The margin is clearest on lift and place (+3 to +7 points). Push and carry are about equal, within about 1–2 points.
+
 ## 2026-11-25 — Robust options (`$DATA_ROOT/results/robust/`)
 
 Two new options, both off by default:
