@@ -25,10 +25,13 @@ def _predict(weights: np.ndarray, feat: np.ndarray, sigma: np.ndarray, m: int,
 
 
 class Selector:
+    """Adaptive distinct-probe policies read the learned belief's observation history."""
+
     def __init__(self, name: str, cfg: dict | None = None, penalty: float = .08,
-                 m: int = 16, inner_m: int = 6):
+                 m: int = 16, inner_m: int = 6, *, distinct_probes: bool = False):
         if name not in SELECTORS or m < 1 or inner_m < 1 or penalty < 0:
             raise ValueError("Invalid selector or lookahead parameters")
+        self.distinct_probes = distinct_probes
         self.name = name
         cfg = load_config() if cfg is None else cfg
         self.cost = {p: float(cfg["probes"][p]["cost"]) for p in PROBES}
@@ -51,11 +54,20 @@ class Selector:
 
         base = value(belief.weights)
         gains = {}
+        predict_probe = getattr(belief, "predict_probe", None)
+        seen = {r.probe for r in belief.history} if self.distinct_probes else set()
         for p in self._available(spent_cost, n_probes):
-            post = _predict(belief.weights[None], lib.feat[p], lib.sigma[p], self.m, rng)[0]
+            if p in seen:
+                continue
+            if predict_probe is not None and self.name in ("task_aware", "info_gain"):
+                post = predict_probe(p, self.m, rng)
+            else:
+                post = _predict(belief.weights[None], lib.feat[p], lib.sigma[p], self.m, rng)[0]
             best = value(post)
             if self.name == "task_aware2":
                 for q in self._available(spent_cost + self.cost[p], n_probes + 1):
+                    if self.distinct_probes and (q == p or q in seen):
+                        continue
                     end = _predict(post, lib.feat[q], lib.sigma[q], self.inner_m, rng)
                     continuation = value(end).mean(axis=-1) - self.penalty * self.cost[q]
                     best = np.maximum(best, continuation)
@@ -73,5 +85,7 @@ class Selector:
             return PROBES[n_probes] if n_probes < len(PROBES) and PROBES[n_probes] in probes else ACT
         gains = self.scores(belief, task, lib, spent_cost, n_probes, rng)
         net = {p: g - self.penalty * self.cost[p] for p, g in gains.items()}
+        if not net:
+            return ACT
         p = max(net, key=net.get)
         return p if net[p] > 1e-12 else ACT

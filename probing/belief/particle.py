@@ -3,6 +3,7 @@ from functools import lru_cache
 
 import numpy as np
 from scipy.special import logsumexp, xlogy
+from scipy.stats import chi2
 
 from probing.library.store import Library
 from probing.types import ProbeResult, THETA_NAMES, load_config
@@ -42,8 +43,33 @@ def log_posterior(log_prior: np.ndarray, observations: np.ndarray, feat: np.ndar
     return score - logsumexp(score, axis=-1, keepdims=True)
 
 
+@lru_cache(maxsize=None)
+def _radius_squared(dim: int, alpha: float) -> float:
+    return float(chi2.isf(alpha / 2, dim))
+
+
+def predictive_scale(weights: np.ndarray, features: np.ndarray, sigma: np.ndarray,
+                     observation: np.ndarray, alpha: float = .001) -> float:
+    """Scale needed for a retained noise ellipsoid to reach the observation.
+
+    Each omitted component has mass below alpha/(2N), so their total mass
+    is at most alpha/2. Conditional on a retained component, its ellipsoid
+    misses at most alpha/2 under the nominal Gaussian model.
+    """
+    if not np.all(np.isfinite(observation)):
+        return np.inf
+    delta = (observation - features) / np.maximum(sigma, 1e-12)
+    squared = np.einsum("ij,ij->i", delta, delta)
+    retained = weights >= alpha / (2 * len(weights))
+    nearest = np.min(squared, where=retained, initial=np.inf)
+    return float(np.sqrt(nearest / _radius_squared(len(sigma), alpha)))
+
+
 class ParticleBelief:
-    def __init__(self, lib: Library, weights: np.ndarray | None = None):
+    """Fixed-support filter with optional predictive screening before assimilation."""
+    def __init__(self, lib: Library, weights: np.ndarray | None = None, *, robust: bool = False):
+        self.robust = robust
+        self.rejected = 0
         self.lib = lib
         w = np.ones(len(lib.theta)) if weights is None else np.asarray(weights, dtype=float)
         if w.shape != (len(lib.theta),) or np.any(w < 0) or not np.isfinite(w.sum()) or w.sum() == 0:
@@ -61,6 +87,10 @@ class ParticleBelief:
         return result
 
     def update(self, probe: str, result: ProbeResult) -> None:
+        if self.robust and predictive_scale(self.weights, self.lib.feat[probe],
+                                            self.lib.sigma[probe], result.features) > 1:
+            self.rejected += 1
+            return
         self._log_weights = log_posterior(self._log_weights, result.features,
                                           self.lib.feat[probe], self.lib.sigma[probe])
         self.weights = np.exp(self._log_weights)
