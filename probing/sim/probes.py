@@ -40,6 +40,11 @@ def run_probe(probe: str, theta: Theta, rng: np.random.Generator,
             features.insert(0, angle[-6:].mean() - angle[:first].mean())
     else:
         site = grasp_site(env, pos)
+        if probe == "tilt" and env.size[2] >= 2 * env.size[1]:
+            # The pad midpoint is forward and above the commanded site. Centre
+            # it on the shell and leave fixed-pad clearance on descent so the
+            # tall object stays upright until the moving jaw closes.
+            site += [-.005, -.005, -.005]
         prepare_grasp(c, site, 2.5, baseline=.42)
         c.move(.24)
         base = len(sensors.frames)
