@@ -39,26 +39,35 @@ def policies(args: argparse.Namespace) -> list[tuple[str, float]]:
 def initialize(args: argparse.Namespace, pairs: list[tuple[str, float]]) -> None:
     """Load static tables and the optional CPU checkpoint once per process."""
     global support, truth, world, selectors, belief, modes
-    support = Library.load(args.belief_lib)
+    full = Library.load(args.belief_lib)
     truth = Library.load(args.truth_lib)
+    # Shape is visible, so the belief only covers training objects of the same shape.
+    # Unseen shapes (held-out) fall back to the support of all training shapes.
+    support = {str(s): full.subset(full.shape == s) for s in np.unique(full.shape)}
+    support[None] = full
     world = load_config(args.world)
-    cfg = load_config(support.meta.get("config", "nominal"))
+    cfg = load_config(full.meta.get("config", "nominal"))
     selectors = [Selector(name, cfg, p, args.m, args.inner_m) for name, p in pairs]
     belief = None
     if args.belief == "gru":
         import torch
         from probing.belief.gru_ensemble import GRUBelief, GRUEnsemble
         torch.set_num_threads(1)
-        belief = GRUBelief(support, GRUEnsemble.load(args.checkpoint, device="cpu"))
+        ensemble = GRUEnsemble.load(args.checkpoint, device="cpu")
+        belief = {k: GRUBelief(lib, ensemble) for k, lib in support.items()}
     modes = dict(observe=args.observe, execute=args.execute)
 
 
 def paired(job: tuple) -> list[dict]:
     seed, episode, index, task = job
     records = []
+    shape = str(truth.shape[index])
+    key = shape if shape in support else None
+    lib = support[key]
+    prior = None if belief is None else belief[key]
     for selector in selectors:
         rng = np.random.default_rng([801, seed, episode, TASKS.index(task)])
-        rec = run_sim_episode(selector, task, support, truth, index, rng, world, belief=belief, **modes)
+        rec = run_sim_episode(selector, task, lib, truth, index, rng, world, belief=prior, **modes)
         rec.update(seed=seed, episode=episode, penalty=selector.penalty)
         records.append(rec)
     return records
