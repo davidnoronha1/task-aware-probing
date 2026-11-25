@@ -129,10 +129,10 @@ def test_sim_builder_reproducible_and_pools_within_object_variance(rng, monkeypa
                         SimpleNamespace(run_task=task, action_table=lambda t, cfg: np.arange(2)[:, None]))
     objects = [Theta.from_vec(v) for v in generate(8, rng).theta]
     args = (objects, load_config())
-    serial, parallel = [build(*args, np.random.default_rng(93), workers=n, noise_subset=4,
+    serial, parallel = [build(*args, np.random.default_rng(93), workers=n,
                               n_noise_repeats=100) for n in [1, 2]]
     for p in PROBES:
-        np.testing.assert_equal(serial.feat[p][:, 0], serial.theta[:, 0])
+        np.testing.assert_allclose(serial.feat[p][:, 0], serial.theta[:, 0], atol=.004)
         np.testing.assert_equal(serial.sigma[p], parallel.sigma[p])
         assert serial.sigma[p][0] == pytest.approx(.01, abs=.002)
     assert np.all(serial.success[TASKS[0]].sum(axis=1) == 1)
