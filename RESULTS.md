@@ -2,6 +2,38 @@
 
 Running notes on experiments, newest first. Raw outputs live in `$DATA_ROOT/results/` (not tracked).
 
+## 2026-11-26 — RQ2: probe choice depends on the task (final runs, `scripts/probe_choice.py`)
+
+Setup:
+- Same 1500 test objects for every task.
+- Task-aware at λ = 0.08 and information gain at λ = 0.8. These sit at similar mean cost.
+- Each cell is the % of episodes that ran the probe.
+- Figure: `results/figures_final/probe_choice.png`.
+
+| Condition | Selector | Task | small_lift | centre_push | offcentre_push | tilt | Mean probes |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| PF, nominal | task-aware | lift / push / carry | 5 / 3 / 5 | 28 / 78 / 54 | 20 / 61 / 56 | **97 / 37 / 85** | 1.57 / 1.95 / 2.23 |
+| PF, nominal | info gain | lift / push / carry | 0 / 1 / 1 | 82 / 81 / 84 | 67 / 69 / 69 | 90 / 90 / 90 | 2.74 / 2.73 / 2.80 |
+| GRU, nominal | task-aware | lift / push / carry | **77 / 65 / 54** | 19 / 57 / 37 | 9 / 26 / 25 | 33 / 21 / 55 | 1.49 / 1.81 / 1.86 |
+| GRU, nominal | info gain | lift / push / carry | 41 / 40 / 42 | 87 / 87 / 88 | 13 / 14 / 13 | 65 / 66 / 64 | 2.10 / 2.11 / 2.12 |
+| GRU, gap 30% | task-aware | lift / push / carry | 77 / 66 / 54 | 17 / 60 / 38 | 7 / 27 / 24 | 29 / 23 / 55 | 1.41 / 1.92 / 1.90 |
+| GRU, gap 30% | info gain | lift / push / carry | 42 / 40 / 43 | 87 / 87 / 86 | 15 / 15 / 15 | 65 / 66 / 64 | 2.16 / 2.17 / 2.17 |
+
+**Same object, different probe set across the three tasks:**
+
+| Condition | Task-aware | Info gain |
+| --- | --- | --- |
+| PF, nominal | 97% | 60% |
+| GRU, nominal | 96% | 74% |
+| GRU, gap 30% | 96% | 74% |
+
+Information gain ignores the task, so its rate is the floor from noisy readings alone.
+
+- **Task-aware selection adapts the probes to the task; information gain does not.** Information gain's probe mix is identical across tasks to within about 2 points.
+- **Push needs the pushes; lift and carry need the mass and CoM probes.** Task-aware uses centre and off-centre push most for push. For lift it uses tilt (PF) or small lift (GRU), and for carry it uses tilt.
+- **Task-aware also probes less:** 1.4–2.2 probes against 2.1–2.8 for information gain.
+- **The preferred mass/CoM probe depends on the belief.** The PF relies on tilt; the GRU relies on small lift. The GRU reads the raw small-lift load trace, which carries mass and CoM information that the PF's three hand-picked features lose.
+
 ## 2026-11-25 — FINAL: full-size runs with robust options (`results/final/`)
 
 Setup:
