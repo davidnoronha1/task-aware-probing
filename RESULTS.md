@@ -2,6 +2,41 @@
 
 Running notes on experiments, newest first. Raw outputs live in `$DATA_ROOT/results/` (not tracked).
 
+## 2026-11-25 — v2: GRU belief, held-out shapes (`v2/test_gru_sim_nominal`, `v2/heldout_*`)
+
+**GRU ensemble trained on simulator data** (`$DATA_ROOT/gru/sim_v1`):
+- 60k histories, 73 s on GPU.
+- Test RMSE after 4 probes: mass 21 g, friction 0.062, CoM x 8 mm, CoM y 5 mm.
+- Calibration: 50% interval coverage 0.60, 90% coverage 0.95–0.99, i.e. slightly underconfident.
+- Linear probe on the hidden state, R² after 4 probes: 0.97 (mass), 0.92 (friction), 0.82 (CoM x), 0.72 (CoM y).
+
+**Nominal test set, GRU belief against particle filter** (success %, mean probe cost in brackets):
+
+| Task | Probe everything, PF | Probe everything, GRU | GRU + task-aware | GRU + information gain | Oracle |
+| --- | --- | --- | --- | --- | --- |
+| Lift and place | 83.8 | **84.9** | 84.9 (1.95) | 75.3 (1.96) | 83.3 |
+| Push to target | 77.6 | **80.1** | 78.6 (1.89) | 77.7 (1.98) | 76.3 |
+| Carry and tilt | 70.7 | **76.5** | 72.7 (2.48) · 75.6 (3.02) | 68.5 (2.88) | 81.3 |
+
+- **The learned belief beats the explicit particle filter,** by the most on carry (+5.8 points). It reads the raw sequences, not three hand-picked features per probe.
+- **With the GRU, task-aware beats information gain by more at matched cost:** +9.6 points on lift, +4 points on carry at lower cost, +1 point on push.
+- **Caveat:** for the GRU belief, the lookahead inside probe selection still uses the particle-filter predictive update on the GRU's weights. This hybrid must be stated.
+
+**Held-out shapes** (nominal world; the belief covers all training shapes):
+
+| Shape | Belief | Lift / push / carry | No probing | Oracle |
+| --- | --- | --- | --- | --- |
+| Medium box (mild) | PF, task-aware @0.08 | 72.7 / 30.3 / 40.3 | 39.0 / 39.0 / 23.3 | 85.7 / 87.7 / 67.7 |
+| Medium box (mild) | GRU, task-aware @0.04 | **81.3 / 62.0 / 55.7** | | |
+| Short bottle (mild) | PF / GRU | ≈ 48–50 / 7–35 / 30–38 | 33.3 / 11.0 / 47.3 | 73.3 / 49.0 / 89.0 |
+| Wide box (hard) | PF, task-aware | 54 / 8 / 27 | 35 / 48 / 23 | 92 / 90 / 77 |
+
+- **The GRU transfers much better to a mildly new shape.** On the medium box it gets within 4–25 points of the oracle; the PF is far off on push and carry.
+- **Where the probes physically misbehave, both beliefs fail.** On the short bottle, tilt noise is 20–50× that of the training shapes. On the wide box, the grasp probes misbehave. Probing can then be worse than not probing (wide-box push: 8% against 48%).
+- A likelihood-outlier check that falls back to the prior would be the natural fix. Not yet done.
+
+**Information-gain low-cost end** (λ 3.2 / 6.4): cost 0.43 gives 61.5 / 71.2 / 60.0; cost 0.16 gives 55.9 / 66.3 / 54.7 (lift / push / carry).
+
 ## 2026-11-25 — v2: improved tilt probe + per-shape sigma; nominal world and gap sweep (`v2/test_pf_sim_*`)
 
 Setup:
