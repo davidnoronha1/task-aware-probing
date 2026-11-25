@@ -115,10 +115,10 @@ def _lift_place(c: Controller, initial: np.ndarray, estimate: np.ndarray,
             velocity = jac[:, :4] @ d.qvel[:4]
             force = (goal - d.site_xpos[env.site]) * [1100., 1100., 65.] - [58., 58., 18.]*velocity
             force[2] += .22*9.81 + 18.*stroke*30*u**2*(1-u)**2/duration
-            torque = jac[:, :4].T @ force + d.qfrc_bias[:4] + m.dof_damping[:4]*d.qvel[:4]
+            torque = jac[:, :4].T @ force + d.qfrc_bias[:4] + env.nominal_damping*d.qvel[:4]
             torque[1:4] += 8.*(np.pi/2 - sum(d.qpos[1:4])) - .8*sum(d.qvel[1:4])
             command[:] = torque
-            mj.mj_step(m, d, nstep=c.substeps)
+            c.step()
             track()
 
     pickup = d.site_xpos[env.site].copy()

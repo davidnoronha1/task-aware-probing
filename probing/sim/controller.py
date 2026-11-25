@@ -1,4 +1,5 @@
 """Five-axis resolved-rate IK and sampled SO-101 position servo commands."""
+from collections import deque
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
@@ -17,6 +18,40 @@ class Controller:
         self.substeps = max(1, round(1 / (env.sim["control_hz"] * self.m.opt.timestep)))
         self.dt = self.substeps * self.m.opt.timestep
         self.command = self.d.qpos[:6].copy()
+        actuator = env.sim.get("actuator", {})
+        self.backlash = np.deg2rad(actuator.get("backlash_deg", 0.))
+        self.delay = actuator.get("delay_steps", 0)
+        self.pending = deque([self._packet()] * self.delay) if self.delay else deque()
+        self.engaged = self.command.copy()
+
+    def _packet(self) -> tuple[np.ndarray, ...]:
+        """Snapshot a control tick, including mode, torque and effort limits."""
+        return (self.d.ctrl.copy(), self.m.actuator_gainprm[:, 0].copy(),
+                self.m.actuator_biasprm[:, :3].copy(), self.m.actuator_forcerange.copy())
+
+    def _install(self, packet: tuple[np.ndarray, ...]) -> None:
+        targets, gains, biases, limits = packet
+        self.d.ctrl[:] = targets
+        self.m.actuator_gainprm[:, 0] = gains
+        self.m.actuator_biasprm[:, :3] = biases
+        self.m.actuator_forcerange[:] = limits
+
+    def step(self) -> None:
+        """Advance one control tick, transporting commands across mode boundaries."""
+        if not (self.delay or self.backlash):
+            mj.mj_step(self.m, self.d, nstep=self.substeps)
+            return
+        requested = self._packet()
+        self.pending.append(requested)
+        positions, gain, bias, limits = self.pending.popleft()
+        servo = gain != 0
+        self.engaged[servo] = np.clip(self.engaged[servo], positions[servo] - self.backlash,
+                                      positions[servo] + self.backlash)
+        try:
+            self._install((np.where(servo, self.engaged, positions), gain, bias, limits))
+            mj.mj_step(self.m, self.d, nstep=self.substeps)
+        finally:
+            self._install(requested)
 
     def ik(self, xyz: np.ndarray, pitch: float = 0., roll: float = 0.) -> np.ndarray:
         """Position the site with downward tool pitch and controllable wrist roll."""
@@ -47,6 +82,9 @@ class Controller:
         self.command = np.r_[self.ik(xyz), opening]
         self.d.qpos[:6] = self.d.ctrl[:] = self.command
         mj.mj_forward(self.m, self.d)
+        self.engaged = self.command.copy()
+        if self.delay:
+            self.pending = deque([self._packet()] * self.delay)
 
     def effort(self, torque: float) -> None:
         self.m.actuator_forcerange[5] = [-torque, torque]
@@ -77,7 +115,7 @@ class Controller:
         u = np.arange(1, n+1) / n
         for cmd in start + (u**3 * (10 + u * (-15 + 6*u)))[:, None] * (end-start):
             self.d.ctrl[:] = cmd
-            mj.mj_step(self.m, self.d, nstep=self.substeps)
+            self.step()
             if self.observe is not None:
                 self.observe()
         self.command = end
@@ -175,11 +213,11 @@ def _stroke(ctrl: Controller, position: np.ndarray, offset: float, distance: flo
             if velocity_drive:
                 # Cancel calibrated arm drag so the bounded drive is available
                 # at the fingertip even during long, slow sliding contact.
-                torque += model.dof_damping[:4]*d.qvel[:4]
-                torque += model.dof_frictionloss[:4]*np.tanh(d.qvel[:4]/.04)
+                torque += env.nominal_damping*d.qvel[:4]
+                torque += env.nominal_frictionloss*np.tanh(d.qvel[:4]/.04)
             torque[1:4] += 5. * (np.pi/2 - d.qpos[1:4].sum()) - .55 * d.qvel[1:4].sum()
             command[:] = torque
-            mj.mj_step(model, d, nstep=ctrl.substeps)
+            ctrl.step()
             if ctrl.observe is not None:
                 ctrl.observe()
     last = round(d.time / ctrl.dt)

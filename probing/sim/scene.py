@@ -85,6 +85,12 @@ class Env:
     """Mutable worker-local world. Reset before beginning each rollout."""
     def __init__(self, model: mj.MjModel, spec: dict, sim: dict, shape: str):
         self.model, self.spec, self.sim, self.shape = model, spec, sim, shape
+        # The nominal controller only knows the calibrated drivetrain losses.
+        self.nominal_damping = model.dof_damping[:4].copy()
+        self.nominal_frictionloss = model.dof_frictionloss[:4].copy()
+        actuator = sim.get("actuator", {})
+        model.dof_damping[:6] *= actuator.get("damping_scale", 1.)
+        model.dof_frictionloss[:6] *= actuator.get("frictionloss_scale", 1.)
         self.data = mj.MjData(model)
         self.kin = mj.MjData(model)
         self.obj = model.body("object").id
@@ -119,4 +125,8 @@ def _world(shape: str, spec_json: str, sim_json: str) -> Env:
 def make_env(shape: str, cfg: dict) -> Env:
     """Reuse a compiled world per shape and physics configuration in this process."""
     specs = {**cfg.get("heldout_shapes", {}), **cfg["shapes"]}
-    return _world(shape, json.dumps(specs[shape], sort_keys=True), json.dumps(cfg["sim"], sort_keys=True))
+    sim = cfg["sim"]
+    if "gap" in cfg:
+        gap = cfg["gap"]
+        sim = {**sim, **gap.get("contact", {}), "actuator": gap.get("actuator", {})}
+    return _world(shape, json.dumps(specs[shape], sort_keys=True), json.dumps(sim, sort_keys=True))

@@ -10,6 +10,13 @@ from .scene import Env
 class Sensors:
     def __init__(self, env: Env, cfg: dict, rng: np.random.Generator, noise: bool):
         self.env, self.cfg, self.rng, self.noise = env, cfg["sensors"], rng, noise
+        adjustment = cfg.get("gap", {}).get("sensing", {})
+        if adjustment:
+            self.cfg = self.cfg.copy()
+            self.cfg["load_scale"] = self.cfg["load_scale"] * np.asarray(adjustment.get("load_scale", 1.))
+            self.cfg["load_bias"] = self.cfg["load_bias"] + np.asarray(adjustment.get("load_bias", 0.))
+            for key in ("joint_pos", "obj_pos", "obj_yaw"):
+                self.cfg[key + "_noise_std"] *= adjustment.get(key + "_noise_scale", 1.)
         self.frames = []
 
     def estimate(self) -> np.ndarray:
