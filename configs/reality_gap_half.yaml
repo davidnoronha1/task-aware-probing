@@ -1,0 +1,114 @@
+sim:
+  timestep: 0.002
+  control_hz: 50
+  object_on_table_xy:
+  - 0.22
+  - 0.0
+prior:
+  mass:
+  - 0.05
+  - 0.45
+  friction:
+  - 0.2
+  - 1.0
+  com_x:
+  - -0.03
+  - 0.03
+  com_y:
+  - -0.015
+  - 0.015
+shapes:
+  box:
+    type: box
+    half_size:
+    - 0.035
+    - 0.025
+    - 0.04
+    shell_mass: 0.03
+  bottle:
+    type: cylinder
+    radius: 0.028
+    half_height: 0.06
+    shell_mass: 0.03
+  tall_box:
+    type: box
+    half_size:
+    - 0.025
+    - 0.025
+    - 0.07
+    shell_mass: 0.03
+heldout_shapes:
+  wide_box:
+    type: box
+    half_size:
+    - 0.045
+    - 0.03
+    - 0.035
+    shell_mass: 0.04
+sensors:
+  joint_pos_ticks_per_rev: 4096
+  joint_pos_noise_std: 0.0015
+  load_scale: 1.0
+  load_bias: 0.0
+  load_quant: 0.0034
+  load_noise_std: 0.03
+  load_lowpass_alpha: 0.3
+  obj_pos_noise_std: 0.004
+  obj_yaw_noise_std: 0.035
+probes:
+  small_lift:
+    cost: 1.0
+  centre_push:
+    cost: 0.5
+  offcentre_push:
+    cost: 0.5
+  tilt:
+    cost: 1.5
+budget:
+  max_probes: 4
+  max_cost: 4.0
+tasks:
+  lift_place:
+    time_limit: 3.0
+    place_tol: 0.02
+  push_to_target:
+    target_dist: 0.08
+    pos_tol: 0.03
+    yaw_tol: 0.26
+  carry_tilt:
+    tilt_angle: 0.52
+    max_slip_rot: 0.17
+gap:
+  actuator:
+    backlash_deg: 0.425
+    delay_steps: 1
+    damping_scale: 1.104536101718726
+    frictionloss_scale: 1.161895003862225
+  sensing:
+    load_scale:
+    - 1.0392304845413265
+    - 0.916515138991168
+    - 1.0770329614269007
+    - 0.938083151964686
+    - 1.0488088481701516
+    - 0.9486832980505138
+    load_bias:
+    - 0.006
+    - -0.0125
+    - 0.01
+    - 0.0075
+    - -0.005
+    - 0.012
+    joint_pos_noise_scale: 1.0954451150103321
+    obj_pos_noise_scale: 1.0723805294763609
+    obj_yaw_noise_scale: 1.0954451150103321
+  contact:
+    solref:
+    - 0.009797958971132711
+    - 1.02469507659596
+    solimp:
+    - 0.9348796714016194
+    - 0.9849873095629202
+    - 0.0011401754250991377
+    cone: elliptic
+    impratio: 4.47213595499958
