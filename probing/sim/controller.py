@@ -7,6 +7,7 @@ import mujoco as mj
 import numpy as np
 
 from .scene import Env
+from .render import recording_step
 
 
 class Controller:
@@ -14,6 +15,9 @@ class Controller:
         self.env = env
         self.m, self.d = env.model, env.data
         self.observe = observe
+        wrapped = recording_step(env, self.step)
+        if wrapped is not None:
+            self.step = wrapped
         self.roll_bias = 0.
         self.substeps = max(1, round(1 / (env.sim["control_hz"] * self.m.opt.timestep)))
         self.dt = self.substeps * self.m.opt.timestep
