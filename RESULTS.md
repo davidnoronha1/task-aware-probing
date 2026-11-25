@@ -2,6 +2,29 @@
 
 Running notes on experiments, newest first. Raw outputs live in `$DATA_ROOT/results/` (not tracked).
 
+## 2026-11-25 — Robust options (`$DATA_ROOT/results/robust/`)
+
+Two new options, both off by default:
+
+- **PF outlier rejection (`--robust`).** If a reading falls outside the predictive noise ellipsoid of every appreciably weighted particle, the belief is left unchanged.
+- **GRU-native lookahead (`--belief gru --robust --gru-histories <sim_train.npz>`).** Lookahead samples training objects from the current GRU belief, appends their *recorded* raw probe sequences to the history, and scores the resulting GRU posteriors. It replaces the PF-feature lookahead, which undervalued `small_lift` under the gap (chosen on 5% of objects, against 65% with native lookahead).
+
+Before → after; each figure averages the three tasks, 300 paired objects per condition:
+
+| Belief and selector | Nominal | Gap 30% | Held-out mild | Held-out wide |
+| --- | --- | --- | --- | --- |
+| PF task-aware | 77.4 → 77.6 | 66.1 → 65.8 | 40.9 → 43.3 | 28.4 → **55.1** |
+| PF info gain | 76.3 → 76.0 | 65.0 → 65.2 | 39.8 → 42.8 | 25.3 → **58.1** |
+| PF fixed | 76.9 → 77.0 | 66.6 → 66.9 | 43.7 → 45.6 | 23.6 → 45.4 |
+| GRU task-aware | 80.1 → 81.1 | 65.0 → **70.4** | 48.4 → 45.9 | 51.1 → 43.9 |
+| GRU info gain | 79.8 → 82.0 | 63.9 → **70.4** | 47.4 → 45.2 | 49.3 → 47.1 |
+| GRU fixed | 82.0 | 72.8 | 45.4 | 44.1 |
+
+- On GRU gap-world carry, task-aware rose from 49.3% to 61.0% at lower cost (paired CI of the gain: +6.7 to +16.7 points).
+- On wide-box push, PF outlier rejection lifted fixed probing from 11% to 50%.
+- **Limitation:** for unseen geometry, native GRU lookahead *hurts* the adaptive selectors.
+- **Next:** rerun the full 1500-object ladders with the robust options for final numbers.
+
 ## 2026-11-25 — v2: GRU belief, held-out shapes (`v2/test_gru_sim_nominal`, `v2/heldout_*`)
 
 **GRU ensemble trained on simulator data** (`$DATA_ROOT/gru/sim_v1`):
