@@ -2,6 +2,54 @@
 
 Running notes on experiments, newest first. Raw outputs live in `$DATA_ROOT/results/` (not tracked).
 
+## 2026-11-26 — RQ3: stopping rule and VOI calibration (`scripts/stopping_check.py`, `$DATA_ROOT/results/rq3/`)
+
+Setup (`scripts/stopping_check.py`):
+- PF belief, nominal world, task-aware selection.
+- 900 test objects × 3 tasks.
+- At *every* decision point the world is branched: act now, or run each available probe once in live simulation, update and then act.
+- Each branch executes the task 8 times with shared seeds.
+- The realized gain of a probe is the change in measured success. Its net value subtracts λ × cost.
+
+![VOI calibration](results/figures_final/voi_calibration_0.08.png)
+
+| λ | Decision | n | Predicted gain | Realized gain (95% CI) | Realized net of λ·cost |
+| --- | --- | --- | --- | --- | --- |
+| 0.08 | Continue: the chosen probe | 5026 | 22.2 | +14.7 (13.7–15.7) | **+7.4** (6.4–8.4) |
+| 0.08 | Stop: best remaining probe instead | 2493 | 1.5 | −0.4 (−1.1–0.4) | **−4.7** (−5.5 to −4.0) |
+| 0.3 | Continue: the chosen probe | 1897 | 27.9 | +22.1 (20.1–24.1) | **+4.1** (2.1–6.0) |
+| 0.3 | Stop: best remaining probe instead | 2692 | 8.1 | +6.6 (5.4–7.7) | **−9.7** (−10.9 to −8.5) |
+
+**Stopping decisions are right on average:**
+- When the rule stops, one more probe would have cost more than it gained, at both λ and for every task.
+- At λ = 0.08 there is nothing left to gain (−0.4 points).
+- When the rule continues, the chosen probe pays for itself (+4 to +7 points net).
+- The marginal cases are carry and lift at λ = 0.3, where the net gain's CI includes 0.
+
+**The VOI estimate is monotone but over-optimistic:**
+- Probes predicted to add more do add more.
+- Realized gains are about 50–80% of predicted for predicted gains above 2 points. Tilt is the most over-valued at stop decisions.
+- Likely cause: the belief's success tables come from 2 noisy runs per action. The planner's *expected* success therefore carries a winner's-curse bias, and the predicted gain from a sharper posterior inherits it.
+- The bias makes the rule probe somewhat too eagerly at low λ, not too little.
+- Refitting the tables with more runs, or a shrinkage estimate of success, would be the fix.
+
+This check is myopic, like the rule itself: it scores one extra probe followed by acting, not an optimal continuation.
+
+The full per-bin and per-task tables come from `scripts/stopping_report.py <decisions jsonl>`.
+
+## 2026-11-26 — Cost to reach near-full-probing success (final runs)
+
+Target: all-probes success − 2 points. Each entry is the interpolated mean cost for task-aware / information gain. These are point estimates with no CI.
+
+| Condition | Lift | Push | Carry |
+| --- | --- | --- | --- |
+| PF, nominal | 1.54 / 2.09 | 0.79 / 1.31 | 1.34 / 1.76 |
+| GRU, nominal | 1.33 / 1.88 | 1.36 / 1.48 | 2.03 / 2.54 |
+| PF, gap 30% | 2.02 / 2.67 | 0.52 / 1.45 | 1.02 / 1.76 |
+| GRU, gap 30% | 2.13 / 3.47 | 1.45 / 2.49 | 2.92 / 3.47 |
+
+Task-aware needs 8–64% less cost (median 29%). Probing everything costs 3.5.
+
 ## 2026-11-26 — RQ2: probe choice depends on the task (final runs, `scripts/probe_choice.py`)
 
 Setup:
