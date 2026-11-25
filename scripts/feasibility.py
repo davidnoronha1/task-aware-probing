@@ -41,9 +41,9 @@ def library_row(args: tuple) -> tuple:
     theta = Theta.from_vec([rng.uniform(*cfg["prior"][k]) for k in THETA_NAMES])
     observations = []
     for probe in PROBES:
-        clean = run_probe(probe, theta, rng, cfg, noise=False).features
-        noisy = np.array([run_probe(probe, theta, rng, cfg).features for _ in range(5)])
-        observations.append((clean, noisy[:-1].var(0, ddof=1), noisy[-1]))
+        noisy = np.array([run_probe(probe, theta, rng, cfg).features for _ in range(7)])
+        calibration = noisy[:-1]
+        observations.append((calibration.mean(0), calibration.var(0, ddof=1), noisy[-1]))
     return theta.vec(), observations
 
 

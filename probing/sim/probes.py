@@ -9,7 +9,7 @@ from .sensors import Sensors, resample
 
 def feature_dim(probe: str) -> int:
     """Number of camera and servo summaries for the specified probe."""
-    return {"small_lift": 3, "centre_push": 2, "offcentre_push": 3, "tilt": 3}[probe]
+    return {"small_lift": 3, "centre_push": 3, "offcentre_push": 3, "tilt": 3}[probe]
 
 
 def run_probe(probe: str, theta: Theta, rng: np.random.Generator,
@@ -25,10 +25,16 @@ def run_probe(probe: str, theta: Theta, rng: np.random.Generator,
     info = {}
     if probe.endswith("push"):
         offset = .8 * env.size[1] if probe == "offcentre_push" else 0.
-        first, last = push(c, pos, offset, .046, .36)
+        first, last = push(c, pos, offset, .16, .80)
         seq, positions, yaw = sensors.readings()
         delta = positions[-6:].mean(0) - positions[:first].mean(0)
         features = [delta[0], seq[first:last, 7].mean()]
+        if probe == "centre_push":
+            # Reaction under horizontal impedance during the final stationary
+            # command is visible in the encoder displacement of the hand.
+            n = max(1, round(.18/c.dt))
+            stopped = seq[last-n:last, :6].mean(0)
+            features.append(sensors.relative(stopped, pos)[0])
         if probe == "offcentre_push":
             angle = np.unwrap(yaw)
             features.insert(0, angle[-6:].mean() - angle[:first].mean())

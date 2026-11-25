@@ -1,4 +1,4 @@
-"""Open-loop manipulation tasks scored from simulated object trajectories."""
+"""SO-101 manipulation primitives scored from simulated object trajectories."""
 from itertools import product
 
 import mujoco as mj
@@ -11,11 +11,18 @@ from .sensors import Sensors
 
 
 def action_table(task: str, cfg: dict) -> np.ndarray:
-    """Columns are Nm and m/s², m/s and s and m, or m and s, respectively."""
+    """Return open-loop action presets in frozen row order.
+
+    Lift columns are jaw torque (Nm), pickup peak acceleration (m/s²), and
+    grasp offset (m). Push uses unloaded speed (m/s), time (s), and face
+    offset (m). Carry uses grasp offset (m), signed tilt time (s, sign
+    selects direction), and jaw torque (Nm). A round wall maps grasp offset
+    to an antipodal diameter as described in _pinch_site.
+    """
     grids = {
-        "lift_place": ([.85, 1.0, 1.15, 1.30, 1.45, 1.60, 1.8, 2.1], [.75, 1.6, 3.5, 7., 14.]),
-        "push_to_target": ([.14, .23, .34], [.24, .36, .48], [-.024, -.012, 0., .012, .024]),
-        "carry_tilt": ([-.03, -.02, -.01, 0., .01, .02, .03], [.22, .35, .50, .70]),
+        "push_to_target": ((.14, .23, .35, .52, .76), (.85, 1.4, 2.0), (-.012, -.003, .006, .015)),
+        "lift_place": ([1.4, 3.2], [.7, 1.5, 2.3, 3.1, 4.0, 5.0], np.linspace(-.026, .026, 5)),
+        "carry_tilt": (np.linspace(-.032, .032, 9), [-.55, .55], [.70, 1.1, 1.65]),
     }
     return np.array(list(product(*grids[task])))
 
@@ -32,10 +39,15 @@ def run_task(task: str, action_index: int, theta: Theta, rng: np.random.Generato
     env.set_theta(theta)
     env.reset(rng)
     initial = env.data.xpos[env.obj].copy()
-    estimate = Sensors(env, cfg, rng, True).estimate()
+    camera = Sensors(env, cfg, rng, True)
+    estimate = camera.estimate()
     c = Controller(env)
-    execute = {"push_to_target": _push_to_target, "lift_place": _lift_place, "carry_tilt": _carry_tilt}
-    margin, info = execute[task](c, initial, estimate, action, rules)
+    if task == "lift_place":
+        margin, info = _lift_place(c, initial, estimate, action, rules, camera)
+    elif task == "push_to_target":
+        margin, info = _push_to_target(c, initial, estimate, action, rules)
+    else:
+        margin, info = _carry_tilt(c, initial, estimate, action, rules)
     return TaskResult(task, action_index, bool(margin > 0), float(margin), info)
 
 
@@ -43,13 +55,7 @@ def _push_to_target(c: Controller, initial: np.ndarray, estimate: np.ndarray,
                     action: np.ndarray, rules: dict) -> tuple[float, dict]:
     env, d = c.env, c.d
     speed, duration, offset = action
-    # A torque-limited sweep lets a high-friction payload slow the stroke.
-    prior_limits = env.model.actuator_forcerange[1:3].copy()
-    try:
-        env.model.actuator_forcerange[1:3] = [-1.6, 1.6]
-        push(c, estimate, offset, speed * duration, duration)
-    finally:
-        env.model.actuator_forcerange[1:3] = prior_limits
+    push(c, estimate, offset, speed * duration, duration, velocity_drive=True)
     error = np.linalg.norm(d.xpos[env.obj, :2] - initial[:2] - [rules["target_dist"], 0])
     mat = d.xmat[env.obj]
     yaw = abs(np.arctan2(mat[3], mat[0]))
@@ -58,123 +64,151 @@ def _push_to_target(c: Controller, initial: np.ndarray, estimate: np.ndarray,
     return margin, info
 
 
-def _lift_place(c: Controller, initial: np.ndarray, estimate: np.ndarray,
-                action: np.ndarray, rules: dict) -> tuple[float, dict]:
-    env, d = c.env, c.d
-    effort, acceleration = action
-    site = grasp_site(env, estimate)
-    prepare_grasp(c, site, effort)
-    up = site + [0., 0., .045]
-    # Peak acceleration of a minimum-jerk stroke is (10/sqrt(3))*L/T².
-    travel = np.sqrt(10/np.sqrt(3) * .045 / acceleration)
+def _bottom(c: Controller) -> float:
+    """World height of the lowest shell point, including object tilt."""
+    env = c.env
+    z = c.d.xmat[env.obj].reshape(3, 3)[2]
+    if env.spec["type"] == "cylinder":
+        radius = env.size[0] * np.linalg.norm(z[:2]) + env.size[2] * abs(z[2])
+    else:
+        radius = env.size @ np.abs(z)
+    return c.d.xpos[env.obj, 2] - radius
 
-    def position_in_hand() -> np.ndarray:
+
+def _lift_place(c: Controller, initial: np.ndarray, estimate: np.ndarray,
+                action: np.ndarray, rules: dict, camera: Sensors) -> tuple[float, dict]:
+    """Compliant pickup followed by a taught relative transfer and lowering stroke.
+
+    Every command uses the same 0.22 kg nominal gravity preload. At fixed
+    pickup duration, peak acceleration sets the minimum-jerk stroke length.
+    Servo compliance and actual payload determine attained pickup height.
+    The taught transfer starts at the encoder-measured endpoint and lowers
+    by 45 mm. Insufficient elevation can drag the shell. Excess elevation can cause a drop.
+    """
+    env, d, m = c.env, c.d, c.m
+    effort, acceleration, offset_x = action
+    site = _pinch_site(c, estimate, offset_x)
+    prepare_grasp(c, site, 3.2)
+    c.effort(effort)
+    duration = .40
+    stroke = acceleration * duration**2 * np.sqrt(3) / 10
+    offset = np.array([-.045, .045, 0.])
+
+    def relative() -> np.ndarray:
         return d.site_xmat[env.site].reshape(3, 3).T @ (d.xpos[env.obj] - d.site_xpos[env.site])
 
-    grasped = position_in_hand()
-    slip_trace = []
+    reference = relative()
+    slip = []
 
-    def track_slip() -> None:
-        slip_trace.append(np.linalg.norm(position_in_hand() - grasped))
+    def track() -> None:
+        slip.append(np.linalg.norm(relative() - reference))
 
-    c.observe = track_slip
-    c.move(travel, up)
+    c.observe = track
+    start = d.site_xpos[env.site].copy()
+    jac = np.zeros((3, m.nv))
+    n = max(1, round(duration / c.dt))
+    with c.arm_torque_mode(damping=.18) as command:
+        for i in range(n + max(1, round(.48/c.dt))):
+            u = min((i+1)/n, 1.)
+            goal = start + [0, 0, stroke * u**3*(10+u*(-15+6*u))]
+            mj.mj_jacSite(m, d, jac, None, env.site)
+            velocity = jac[:, :4] @ d.qvel[:4]
+            force = (goal - d.site_xpos[env.site]) * [1100., 1100., 65.] - [58., 58., 18.]*velocity
+            force[2] += .22*9.81 + 18.*stroke*30*u**2*(1-u)**2/duration
+            torque = jac[:, :4].T @ force + d.qfrc_bias[:4] + m.dof_damping[:4]*d.qvel[:4]
+            torque[1:4] += 8.*(np.pi/2 - sum(d.qpos[1:4])) - .8*sum(d.qvel[1:4])
+            command[:] = torque
+            mj.mj_step(m, d, nstep=c.substeps)
+            track()
+
+    pickup = d.site_xpos[env.site].copy()
+    c.command = d.qpos[:6].copy()
+    c.command[5] = -.13
+    heights = []
+
+    def carry() -> None:
+        track()
+        heights.append(_bottom(c))
+
+    c.observe = carry
+    c.move(.46, pickup + offset)
     c.move(.12)
-    clearance = d.xpos[env.obj, 2] - initial[2]
-    path_heights = []
-
-    def track_carry() -> None:
-        track_slip()
-        path_heights.append(d.xpos[env.obj, 2] - initial[2])
-
-    c.observe = track_carry
-    offset = np.array([-.050, .054, 0.])
-    # Compliant transport and lowering limit impact at placement. Each
-    # grip preset carries a matching nominal gravity compensation.
-    m = env.model
-    gains = m.actuator_gainprm[1:3, 0].copy()
-    bias = m.actuator_biasprm[1:3, :3].copy()
-    try:
-        kp = rules.get("place_stiffness", 2.2)
-        m.actuator_biasprm[1:3, 2] = -.38
-        m.actuator_gainprm[1:3, 0] = kp
-        m.actuator_biasprm[1:3, 1] = -kp
-        payload = max(0., (effort - .90) / 2.6)
-
-        def compensate(target: np.ndarray) -> None:
-            # Static, nominal arm gravity and the grip preset's payload.
-            # The free object has no direct joint-bias term on the robot.
-            k = env.kin
-            k.qpos[:5] = c.ik(target)
-            k.qpos[5] = d.qpos[5]
-            k.qvel[:] = 0.
-            mj.mj_forward(m, k)
-            jac = np.zeros((3, m.nv))
-            mj.mj_jacSite(m, k, jac, None, env.site)
-            m.actuator_biasprm[1:3, 0] = k.qfrc_bias[1:3] + payload * 9.81 * jac[2, 1:3]
-
-        across = up + offset
-        compensate(across)
-        c.move(travel, across)
-        c.move(.18)
-        c.observe = track_slip
-        lower = site + offset
-        compensate(lower)
-        c.move(travel, lower)
-        c.move(.36)
-        release_height = d.xpos[env.obj, 2] - initial[2]
-        c.observe = None
-        c.effort(3.35)
-        c.move(.22, opening=1.45)
-        placed_at = d.time
-    finally:
-        m.actuator_biasprm[1:3, :3] = bias
-        m.actuator_gainprm[1:3, 0] = gains
-    c.move(.20, up + offset)
-    c.move(.12)
+    c.observe = track
+    lower = pickup + offset - [0., 0., .045]
+    # Camera registration corrects lateral pickup and wrist-yaw displacement.
+    # Vertical lowering remains the same taught stroke for every action.
+    lower[:2] += estimate[:2] + offset[:2] - camera.estimate()[:2]
+    c.move(.40, lower)
+    c.move(.10)
+    release = _bottom(c)
+    c.observe = None
+    c.effort(3.35)
+    c.move(.22, opening=1.45)
+    placed_at = d.time
+    c.move(.26, pickup + offset)
+    c.move(.18)
     error = np.linalg.norm(d.xpos[env.obj] - initial - offset)
-    clearance = min(clearance, min(path_heights))
-    margin = min(1-error/rules["place_tol"], clearance/.025-1, 1-max(slip_trace)/.025,
-                 1-release_height/.012, 1-placed_at/rules["time_limit"])
-    info = dict(position_error=error, clearance=clearance, elapsed=placed_at,
-                release_height=release_height, slip=max(slip_trace))
-    return margin, info
+    upright = d.xmat[env.obj, 8]
+    minimum_upright = np.cos(.6)
+    margin = min((upright-minimum_upright)/(1-minimum_upright),
+                 1-error/rules["place_tol"], min(heights)/.014-1, 1-max(slip)/.025,
+                 1-release/.008, 1-placed_at/rules["time_limit"])
+    return margin, dict(position_error=error, clearance=min(heights), release_height=release,
+                        elapsed=placed_at, slip=max(slip), upright_cosine=upright)
+
+
+def _pinch_site(c: Controller, estimate: np.ndarray, offset: float) -> np.ndarray:
+    """Choose a face position or an antipodal diameter on the curved bottle."""
+    env = c.env
+    if env.spec["type"] == "cylinder":
+        # On a round wall the antipodal contacts must pass through the circle
+        # centre. Select the azimuth of that diameter via wrist roll.
+        angle = offset / .032 * 1.55 - .30
+        c.roll_bias = angle
+        site = estimate + [(env.size[1]-.0031)*np.sin(angle),
+                           -(env.size[1]-.0031)*np.cos(angle), -.005]
+    else:
+        site = grasp_site(env, estimate) + [offset, 0., -.006]
+    return site
 
 
 def _carry_tilt(c: Controller, initial: np.ndarray, estimate: np.ndarray,
                 action: np.ndarray, rules: dict) -> tuple[float, dict]:
     env, d = c.env, c.d
-    offset, duration = action
-    site = grasp_site(env, estimate) + [offset, 0., 0.]
+    offset, duration, effort = action
+    site = _pinch_site(c, estimate, offset)
     prepare_grasp(c, site, 2.5)
-    up = site + [0., 0., .042]
+    c.effort(effort)
+    up = site + [-.014, 0., .050]
     hand = env.model.body("gripper").id
 
     def relative() -> np.ndarray:
         return d.xmat[hand].reshape(3, 3).T @ d.xmat[env.obj].reshape(3, 3)
 
     reference = relative()
+    hand_to_object = d.xmat[hand].reshape(3, 3).T @ (d.xpos[env.obj] - d.xpos[hand])
+    translations = []
     start_axis = d.xmat[env.obj].reshape(3, 3)[:, 2].copy()
     slips, torques, heights = [], [], []
 
     def track() -> None:
         cos_angle = (np.trace(reference.T @ relative()) - 1) / 2
         slips.append(np.arccos(np.clip(cos_angle, -1, 1)))
+        current = d.xmat[hand].reshape(3, 3).T @ (d.xpos[env.obj] - d.xpos[hand])
+        translations.append(np.linalg.norm(current - hand_to_object))
         torques.append(abs(d.actuator_force[3]))
         heights.append(d.xpos[env.obj, 2] - initial[2])
 
     c.observe = track
     c.move(.42, up)
     c.move(.36)
-    upright_torque = np.mean(torques[-max(1, round(.10/c.dt)):])
     heights.clear()
-    c.move(duration, up + [-.016, .018, 0.], pitch=-rules["tilt_angle"])
+    c.move(abs(duration), up + [-.016, .018, 0.], pitch=np.sign(duration)*(rules["tilt_angle"] + .04))
     c.move(.36)
     tilt = np.arccos(np.clip(start_axis @ d.xmat[env.obj].reshape(3, 3)[:, 2], -1, 1))
     steady = np.mean(torques[-max(1, round(.18/c.dt)):])
-    cap = rules.get("upright_torque_limit", .030)
-    margin = min(1-max(slips)/rules["max_slip_rot"], min(heights)/.020-1,
-                 (tilt + .06)/rules["tilt_angle"]-1, 1-upright_torque/cap)
+    margin = min(1-max(slips)/rules["max_slip_rot"], min(heights)/.020-1, 1-max(translations)/.025,
+                 (tilt + .06)/rules["tilt_angle"]-1)
     info = dict(slip_rot=max(slips), tilt=tilt, clearance=min(heights),
-                holding_torque=steady, upright_torque=upright_torque)
+                holding_torque=steady, slip_dist=max(translations))
     return margin, info

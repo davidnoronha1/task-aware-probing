@@ -56,11 +56,16 @@ def scene_xml(spec: dict, sim: dict, theta: Theta) -> str:
     common = dict(condim="4", solref=_vec(sim.get("solref", [.008, 1])),
                   solimp=_vec(sim.get("solimp", [.95, .99, .001])))
     world = root.find("worldbody")
+    # A 55 mm mounting block keeps a vertical pinch inside the calibrated
+    # wrist-flex limits at the top of the tallest carried object.
+    world.find("body[@name='base']").set("pos", "0 0 .055")
+    ET.SubElement(world, "geom", type="box", size=".05 .044 .0275", pos="0 0 .0275",
+                  contype="0", conaffinity="0", rgba=".23 .26 .28 1")
     ET.SubElement(world, "geom", name="table", type="plane", size=".6 .6 .025",
                   rgba=".34 .37 .39 1", contype="2", conaffinity="5", **common)
     for body, name, pos, size, angle in [
-        ("gripper", "fixed_pad", "-.014 0 -.092", ".003 .012 .012", "0 0 0"),
-        ("moving_jaw_so101_v1", "moving_pad", "-.024 -.070 .019", ".003 .012 .012", "0 0 -.65"),
+        ("gripper", "fixed_pad", "-.014 0 -.092", ".003 .006 .003", "0 0 0"),
+        ("moving_jaw_so101_v1", "moving_pad", "-.024 -.070 .019", ".003 .003 .006", "0 0 -.65"),
     ]:
         ET.SubElement(world.find(f".//body[@name='{body}']"), "geom", name=name, type="box",
                       pos=pos, size=size, euler=angle, contype="1", conaffinity="4",
@@ -71,7 +76,7 @@ def scene_xml(spec: dict, sim: dict, theta: Theta) -> str:
     ET.SubElement(obj, "inertial", pos=_vec(pos), mass=str(theta.mass), diaginertia=_vec(inertia), quat=_vec(quat))
     size = dimensions(spec) if spec["type"] == "box" else dimensions(spec)[[0, 2]]
     ET.SubElement(obj, "geom", name="shell", type=spec["type"], size=_vec(size),
-                  contype="4", conaffinity="3", priority="1", friction=_vec([theta.friction, .002, .0001]),
+                  contype="4", conaffinity="3", priority="1", friction=_vec([theta.friction, .0008, .0001]),
                   rgba=".18 .53 .67 1", **common)
     return ET.tostring(root, encoding="unicode")
 
