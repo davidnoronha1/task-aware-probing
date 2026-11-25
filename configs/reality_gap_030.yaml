@@ -45,6 +45,18 @@ heldout_shapes:
     - 0.03
     - 0.035
     shell_mass: 0.04
+  medium_box:
+    type: box
+    half_size:
+    - 0.03
+    - 0.027
+    - 0.055
+    shell_mass: 0.035
+  short_bottle:
+    type: cylinder
+    radius: 0.031
+    half_height: 0.045
+    shell_mass: 0.03
 sensors:
   joint_pos_ticks_per_rev: 4096
   joint_pos_noise_std: 0.0015
