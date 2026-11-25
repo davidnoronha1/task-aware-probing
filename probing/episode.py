@@ -47,7 +47,8 @@ def run(selector: Selector, task: str, lib: Library, truth: Library, true_index:
     action, expected = (oracle(true_index, task, truth) if selector.name == "oracle"
                         else plan(belief, task, lib))
     probability = float(truth.success[task][true_index, action])
-    return dict(selector=selector.name, task=task, true_index=int(true_index), theta=obj.vec().tolist(),
+    diagnostics = {"rejected_observations": belief.rejected} if getattr(belief, "robust", False) else {}
+    return dict(**diagnostics, selector=selector.name, task=task, true_index=int(true_index), theta=obj.vec().tolist(),
                 shape=obj.shape, probes=probes, costs=costs, total_cost=spent, entropy=entropy,
                 action=action, expected_success=expected, true_success_probability=probability,
                 success=bool(outcome < probability), decision_seconds=seconds)

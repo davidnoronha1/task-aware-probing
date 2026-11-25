@@ -152,3 +152,48 @@ def test_ladder_outputs(tmp_path):
     assert len(rows) == 7 * len(TASKS)
     for f in ["probe_choices.png", "success_cost.png"]:
         assert (tmp_path / f).read_bytes().startswith(b"\x89PNG")
+
+
+def test_robust_pf_rejects_implausible_observations_and_recovers(rng):
+    lib = bits_library(rng)
+    belief = ParticleBelief(lib, robust=True)
+    prior = belief.weights.copy()
+    bad = ProbeResult("small_lift", np.array([50.]), np.empty(0), 1)
+    normal = ProbeResult("tilt", np.array([1.]), np.empty(0), 1)
+    standard = ParticleBelief(lib)
+    standard.update("small_lift", bad)
+    child = belief.copy()
+    child.update("small_lift", bad)
+    assert child.rejected == 1 and belief.rejected == 0
+    np.testing.assert_array_equal(child.weights, prior)
+    assert not np.allclose(standard.weights, prior)
+    child.update("tilt", normal)
+    reference = ParticleBelief(lib)
+    reference.update("tilt", normal)
+    np.testing.assert_array_equal(child.weights, reference.weights)
+
+
+def test_predictive_check_uses_current_mass_and_zero_noise(rng):
+    lib = bits_library(rng)
+    lib.sigma["small_lift"][:] = 0
+    result = ProbeResult("small_lift", np.ones(1), np.empty(0), 1)
+    belief = ParticleBelief(lib, [.5, .5, 0, 0], robust=True)
+    belief.update("small_lift", result)
+    assert belief.rejected == 1
+    broad = ParticleBelief(lib, robust=True)
+    broad.update("small_lift", result)
+    assert broad.rejected == 0
+    broad.update("small_lift", ProbeResult("small_lift", np.array([np.nan]), np.empty(0), 1))
+    assert broad.rejected == 1
+    np.testing.assert_allclose(broad.weights, [0, 0, .5, .5])
+
+
+@pytest.mark.parametrize("method", ["task_aware", "task_aware2", "info_gain"])
+def test_distinct_selector_respects_history_and_exhaustion(method, rng):
+    lib = bits_library(rng)
+    belief = SimpleNamespace(weights=np.full(4, .25), history=[SimpleNamespace(probe="tilt")])
+    selector = Selector(method, penalty=0, distinct_probes=True)
+    assert "tilt" not in selector.scores(belief, "carry_tilt", lib, 1.5, 1, rng)
+    belief.history = [SimpleNamespace(probe=p) for p in PROBES]
+    selector.max_probes = 5
+    assert selector.choose(belief, "carry_tilt", lib, 3.5, 4, rng) == ACT

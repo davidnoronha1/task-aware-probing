@@ -1,17 +1,20 @@
 """Evaluate paired probe policies using distinct belief and truth libraries."""
 import argparse
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
 import sys
 from time import perf_counter
+from tempfile import NamedTemporaryFile
 
 os.environ["OPENBLAS_NUM_THREADS"] = "1"
 os.environ["MKL_NUM_THREADS"] = "1"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 
+from probing.belief.particle import ParticleBelief
 from probing.library.store import Library
 from probing.selection import SELECTORS, Selector
 from probing.sim_observe import run_sim_episode
@@ -36,7 +39,7 @@ def policies(args: argparse.Namespace) -> list[tuple[str, float]]:
     return pairs
 
 
-def initialize(args: argparse.Namespace, pairs: list[tuple[str, float]]) -> None:
+def initialize(args: argparse.Namespace, pairs: list[tuple[str, float]], replay_path: str | None = None) -> None:
     """Load static tables and the optional CPU checkpoint once per process."""
     global support, truth, world, selectors, belief, modes
     full = Library.load(args.belief_lib)
@@ -47,14 +50,25 @@ def initialize(args: argparse.Namespace, pairs: list[tuple[str, float]]) -> None
     support[None] = full
     world = load_config(args.world)
     cfg = load_config(full.meta.get("config", "nominal"))
-    selectors = [Selector(name, cfg, p, args.m, args.inner_m) for name, p in pairs]
+    selectors = [Selector(name, cfg, p, args.m, args.inner_m,
+                          distinct_probes=args.robust and args.belief == "gru"
+                          and (replay_path is None or name == "task_aware2")) for name, p in pairs]
     belief = None
     if args.belief == "gru":
         import torch
         from probing.belief.gru_ensemble import GRUBelief, GRUEnsemble
+        from probing.belief.robust import CanonicalGRUBelief, ReplayGRUBelief
         torch.set_num_threads(1)
         ensemble = GRUEnsemble.load(args.checkpoint, device="cpu")
-        belief = {k: GRUBelief(lib, ensemble) for k, lib in support.items()}
+        if replay_path is not None:
+            bank = np.load(replay_path, mmap_mode="r")
+            belief = {k: ReplayGRUBelief(lib, ensemble, bank if k is None else bank[full.shape == k])
+                      for k, lib in support.items()}
+        else:
+            belief_class = CanonicalGRUBelief if args.robust else GRUBelief
+            belief = {k: belief_class(lib, ensemble) for k, lib in support.items()}
+    elif args.robust:
+        belief = {k: ParticleBelief(lib, robust=True) for k, lib in support.items()}
     modes = dict(observe=args.observe, execute=args.execute)
 
 
@@ -78,6 +92,10 @@ def main() -> None:
     parser.add_argument("--belief-lib", type=Path, required=True)
     parser.add_argument("--truth-lib", type=Path, required=True)
     parser.add_argument("--belief", choices=("pf", "gru"), default="pf")
+    parser.add_argument("--robust", action="store_true",
+                        help="Screen PF readings. For GRUs, use training replay when supplied, otherwise use distinct probes and canonical input order.")
+    parser.add_argument("--gru-histories", type=Path,
+                        help="Nominal training histories for native task_aware/info_gain replay. Two-step search uses the feature model.")
     parser.add_argument("--checkpoint", type=Path, default=ROOT / "results/gru/ensemble.pt")
     parser.add_argument("--observe", choices=("library", "sim"), default="sim")
     parser.add_argument("--execute", choices=("library", "sim"), default="library")
@@ -97,6 +115,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.belief == "gru" and args.observe != "sim":
         parser.error("GRU requires --observe sim for raw sequences")
+    if args.gru_histories and not (args.robust and args.belief == "gru"):
+        parser.error("--gru-histories requires --robust --belief gru")
     pairs = policies(args)
     seeds = args.seed_values or list(range(args.seeds))
     if not seeds or min(seeds) < 0 or len(set(seeds)) != len(seeds) or args.workers < 1:
@@ -113,7 +133,16 @@ def main() -> None:
     out = args.output
     out.mkdir(parents=True, exist_ok=True)
     start = perf_counter()
-    with ProcessPoolExecutor(args.workers, initializer=initialize, initargs=(args, pairs)) as pool:
+    with ExitStack() as stack:
+        replay_path = None
+        if args.gru_histories:
+            from probing.belief.robust import sequence_bank
+            replay = stack.enter_context(NamedTemporaryFile(suffix=".npy"))
+            np.save(replay, sequence_bank(Library.load(args.belief_lib), args.gru_histories))
+            replay.flush()
+            replay_path = replay.name
+        pool = stack.enter_context(ProcessPoolExecutor(args.workers, initializer=initialize,
+                                                       initargs=(args, pairs, replay_path)))
         with (out / "episodes.jsonl").open("w") as log:
             for records in pool.map(paired, jobs):
                 for rec in records:
