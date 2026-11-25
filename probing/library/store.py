@@ -25,6 +25,10 @@ class Library:
     success: dict
     actions: dict
     meta: dict
+    # Optional per-object within-object feature variance, var[probe] (N, F_p). When present,
+    # subset() re-estimates sigma on the selected rows (e.g. per shape) instead of keeping
+    # the sigma pooled over the whole library.
+    var: dict | None = None
 
     def __post_init__(self) -> None:
         self.theta = np.asarray(self.theta, dtype=np.float64)
@@ -42,16 +46,26 @@ class Library:
             v = self.success[t] = np.asarray(self.success[t], dtype=np.float32)
             if a.ndim != 2 or not len(a) or v.shape != (n, len(a)) or not np.all((0 <= v) & (v <= 1)):
                 raise ValueError(f"Invalid action or success table for {t}")
+        if self.var is not None:
+            for p in PROBES:
+                v = self.var[p] = np.asarray(self.var[p], dtype=np.float64)
+                if v.shape != self.feat[p].shape:
+                    raise ValueError(f"Invalid variance dimensions for {p}")
 
     def subset(self, mask: np.ndarray) -> "Library":
-        """Select rows by boolean mask or integer indices, preserving action order."""
+        """Select rows by boolean mask or integer indices, preserving action order.
+
+        With per-object variances, sigma is re-pooled over the selected rows."""
+        var = None if self.var is None else {p: v[mask] for p, v in self.var.items()}
+        sigma = (self.sigma.copy() if var is None
+                 else {p: np.sqrt(v.mean(axis=0)) for p, v in var.items()})
         return Library(self.theta[mask], self.shape[mask], {p: f[mask] for p, f in self.feat.items()},
-                       self.sigma.copy(), {t: v[mask] for t, v in self.success.items()},
-                       self.actions.copy(), self.meta.copy())
+                       sigma, {t: v[mask] for t, v in self.success.items()},
+                       self.actions.copy(), self.meta.copy(), var)
 
     def save(self, path: str | Path) -> None:
-        fields = {f"{key}_{k}": v for key in ("feat", "sigma", "success", "actions")
-                  for k, v in getattr(self, key).items()}
+        keys = ("feat", "sigma", "success", "actions") + (("var",) if self.var is not None else ())
+        fields = {f"{key}_{k}": v for key in keys for k, v in getattr(self, key).items()}
         np.savez_compressed(path, theta=self.theta, shape=self.shape,
                             meta=json.dumps(self.meta), **fields)
 
@@ -61,4 +75,6 @@ class Library:
             tables = [{k: data[f"{key}_{k}"] for k in keys}
                       for key, keys in (("feat", PROBES), ("sigma", PROBES),
                                         ("success", TASKS), ("actions", TASKS))]
-            return cls(data["theta"], data["shape"], *tables, json.loads(data["meta"].item()))
+            var = ({p: data[f"var_{p}"] for p in PROBES}
+                   if all(f"var_{p}" in data for p in PROBES) else None)
+            return cls(data["theta"], data["shape"], *tables, json.loads(data["meta"].item()), var)

@@ -46,5 +46,6 @@ def build(objects: list[Theta], cfg: dict, rng: np.random.Generator, workers: in
     feat = {p: np.stack([f[p] for f, _, _ in rows]) for p in PROBES}
     sigma = {p: np.sqrt(np.mean([v[p] for _, v, _ in rows], axis=0)) for p in PROBES}
     success = {t: np.stack([s[t] for _, _, s in rows]) for t in TASKS}
+    var = {p: np.stack([v[p] for _, v, _ in rows]) for p in PROBES}
     return Library(np.stack([o.vec() for o in objects]), [o.shape for o in objects], feat,
-                   sigma, success, actions, metadata(cfg, version("mujoco"), n_noise_repeats))
+                   sigma, success, actions, metadata(cfg, version("mujoco"), n_noise_repeats), var)
