@@ -1,0 +1,114 @@
+sim:
+  timestep: 0.002
+  control_hz: 50
+  object_on_table_xy:
+  - 0.22
+  - 0.0
+prior:
+  mass:
+  - 0.05
+  - 0.45
+  friction:
+  - 0.2
+  - 1.0
+  com_x:
+  - -0.03
+  - 0.03
+  com_y:
+  - -0.015
+  - 0.015
+shapes:
+  box:
+    type: box
+    half_size:
+    - 0.035
+    - 0.025
+    - 0.04
+    shell_mass: 0.03
+  bottle:
+    type: cylinder
+    radius: 0.028
+    half_height: 0.06
+    shell_mass: 0.03
+  tall_box:
+    type: box
+    half_size:
+    - 0.025
+    - 0.025
+    - 0.07
+    shell_mass: 0.03
+heldout_shapes:
+  wide_box:
+    type: box
+    half_size:
+    - 0.045
+    - 0.03
+    - 0.035
+    shell_mass: 0.04
+sensors:
+  joint_pos_ticks_per_rev: 4096
+  joint_pos_noise_std: 0.0015
+  load_scale: 1.0
+  load_bias: 0.0
+  load_quant: 0.0034
+  load_noise_std: 0.03
+  load_lowpass_alpha: 0.3
+  obj_pos_noise_std: 0.004
+  obj_yaw_noise_std: 0.035
+probes:
+  small_lift:
+    cost: 1.0
+  centre_push:
+    cost: 0.5
+  offcentre_push:
+    cost: 0.5
+  tilt:
+    cost: 1.5
+budget:
+  max_probes: 4
+  max_cost: 4.0
+tasks:
+  lift_place:
+    time_limit: 3.0
+    place_tol: 0.02
+  push_to_target:
+    target_dist: 0.08
+    pos_tol: 0.03
+    yaw_tol: 0.26
+  carry_tilt:
+    tilt_angle: 0.52
+    max_slip_rot: 0.17
+gap:
+  actuator:
+    backlash_deg: 0.085
+    delay_steps: 0
+    damping_scale: 1.0200841112177017
+    frictionloss_scale: 1.0304653117863476
+  sensing:
+    load_scale:
+    - 1.0077257952426748
+    - 0.9827157772761715
+    - 1.0149526899409642
+    - 0.9872980226511102
+    - 1.009576582776887
+    - 0.9895192582062144
+    load_bias:
+    - 0.0012000000000000001
+    - -0.0025000000000000005
+    - 0.002
+    - 0.0015
+    - -0.001
+    - 0.0024000000000000002
+    joint_pos_noise_scale: 1.0183993761470242
+    obj_pos_noise_scale: 1.0140743178387932
+    obj_yaw_noise_scale: 1.0183993761470242
+  contact:
+    solref:
+    - 0.008331037951939286
+    - 1.0048909381985118
+    solimp:
+    - 0.946956495775131
+    - 0.9889954252521476
+    - 0.001026583631304232
+    cone: elliptic
+    impratio: 4.889663842714643
