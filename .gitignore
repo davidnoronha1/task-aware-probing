@@ -8,3 +8,4 @@ __pycache__/
 .pip_tmp/
 .snap_*/
 .wt_*/
+.warp_cache/
