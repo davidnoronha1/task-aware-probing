@@ -12,13 +12,14 @@ import numpy as np
 from probing.library.build import build
 from probing.types import ROOT, THETA_NAMES, Theta, load_config
 
-SPLIT_SEEDS = {"train": 6101, "val": 6102, "test": 6103, "heldout": 6104}
+# heldout_train: belief support built on the fly for a new, visible shape (disjoint seed from heldout truth).
+SPLIT_SEEDS = {"train": 6101, "val": 6102, "test": 6103, "heldout": 6104, "heldout_train": 6105}
 
 
 def sample_objects(cfg: dict, split: str, shapes: list[str] | None, n: int,
                    scale: float, rng: np.random.Generator) -> list[Theta]:
     """Sample uniform priors, expanding held-out intervals around their midpoints."""
-    specs = cfg["heldout_shapes" if split == "heldout" else "shapes"]
+    specs = cfg["heldout_shapes" if split.startswith("heldout") else "shapes"]
     shapes = list(specs) if shapes is None else shapes
     if not shapes or len(set(shapes)) != len(shapes) or set(shapes) - specs.keys():
         raise ValueError(f"Choose distinct {split} shapes from {list(specs)}")
