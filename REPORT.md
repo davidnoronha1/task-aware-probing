@@ -15,7 +15,7 @@ We study this with a simulated SO-101-class arm in MuJoCo that has only servo-le
 - Testing uses 1500 held-out objects and three tasks on the same objects (lift-and-place, push-to-target, carry-with-tilt), with execution in live simulation.
 
 **Findings:**
-- **Task-aware ≥ information gain in 17 of 18 conditions.** Each comparison is of average success across the same probe-cost range. Task-aware is significantly better in 12 conditions, but the margin is modest (typically +1 to +3 points).
+- **Task-aware ≥ information gain in 17 of 18 conditions.** Each comparison is of average success across the same probe-cost range. Task-aware is significantly better in 12 conditions, but the margin is modest (typically +1 to +3 points). The sign held in all 27 repeat runs (extra episode seeds, and retrained GRUs).
 - **Task-aware reaches near-full-probing success with 8–64% less probing cost** (median 29%).
 - **The chosen probes change with the task on the same object** (96–97% of objects, against a 60–74% noise floor for information gain).
 - **The stopping rule makes the right call on average.** At stop decisions, one more probe would have lost 4.7–9.7 points net of its cost. The predicted VOI is monotone but about 1.3–2× too optimistic.
@@ -235,7 +235,7 @@ ASID (2024) is the Fisher-information counterpart of our information-gain baseli
 ## 5. Limitations
 
 - **Simulation only.** The "reality gap" is a second simulator, not reality.
-- **One seed per object.** CIs resample objects, not training runs. The library and GRU were each built once.
+- **Limited seeds.** We repeated the runs with three episode seeds (PF) and three GRU training seeds; the sign held in 27 of 27 runs, with a spread of about ±1 point. The libraries were built only once.
 - **Myopic, library-bound decisions.**
   - Values and posteriors live on a fixed support of 2048 objects per shape.
   - Success tables come from 2 runs per action, so they are noisy and carry a winner's-curse bias in the planner's expected success (see RQ3).

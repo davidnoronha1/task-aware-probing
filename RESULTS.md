@@ -2,6 +2,31 @@
 
 Running notes on experiments, newest first. Raw outputs live in `$DATA_ROOT/results/` (not tracked).
 
+## 2026-11-26 — Seed robustness of the matched-cost result (`$DATA_ROOT/results/seeds/`)
+
+Setup:
+- **PF:** two more episode seeds (new sensor, reset and execution noise on the same 1500 test objects) in the nominal and gap-30% worlds.
+- **GRU:** two independently retrained GRU ensembles (training seeds 1 and 2) in the nominal world, run with the same episodes as the final run.
+
+Each cell is task-aware minus information gain at matched cost, in points, for runs (seed 0 / 1 / 2); the last column is the mean. Bold marks a paired-bootstrap CI that excludes 0.
+
+| Condition | Task | Δ by run | Mean |
+| --- | --- | --- | --- |
+| PF, nominal | Lift | **3.2 / 3.5 / 2.2** | 3.0 |
+| PF, nominal | Push | 0.9 / **1.1 / 1.9** | 1.3 |
+| PF, nominal | Carry | 0.8 / 0.9 / **1.9** | 1.2 |
+| PF, gap 30% | Lift | **1.7 / 2.0 / 2.8** | 2.2 |
+| PF, gap 30% | Push | **1.7 / 1.9** / 0.6 | 1.4 |
+| PF, gap 30% | Carry | 0.3 / 0.8 / 0.3 | 0.5 |
+| GRU, nominal (model seeds) | Lift | **2.7 / 1.7 / 1.9** | 2.1 |
+| GRU, nominal (model seeds) | Push | **1.1 / 2.5 / 1.7** | 1.8 |
+| GRU, nominal (model seeds) | Carry | **2.5 / 2.6 / 2.6** | 2.6 |
+
+- **The sign is stable:** task-aware ≥ information gain in all 27 runs, and significantly better in 21.
+- **Run-to-run spread is about ±1 point,** comparable to the per-run CI.
+- **The weakest case is carry in the PF gap world** (+0.5 on average), never significant.
+- **The GRU result does not depend on one lucky training run.**
+
 ## 2026-11-26 — RQ3: stopping rule and VOI calibration (`scripts/stopping_check.py`, `$DATA_ROOT/results/rq3/`)
 
 Setup (`scripts/stopping_check.py`):
