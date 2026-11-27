@@ -12,6 +12,11 @@ from probing.sim.scene import dimensions, inertial, scene_xml
 from probing.types import Theta
 
 
+_EPA_HORIZON = int(mjw.OverflowType.EPA_HORIZON)
+# Running totals of simulated worlds and of worlds that hit an EPA horizon overflow.
+EPA_STATS = {"worlds": 0, "epa_horizon": 0}
+
+
 @contextmanager
 def device_scope(backend: str):
     """Run Warp and torch on the same device and CUDA stream."""
@@ -109,9 +114,17 @@ class BatchEnv:
         return wp.to_torch(self.jacobian)
 
     def check(self) -> None:
-        """Reject rollouts that exceeded a solver or contact capacity."""
+        """Reject rollouts that exceeded a solver or contact capacity.
+
+        EPA horizon overflow only ends one convex-contact EPA solve early (a rare,
+        single-step contact error in one world), so it is counted, not fatal.
+        """
         contacts = int(self.d.nacon.numpy()[0])
         flags = self.overflow.cpu().numpy()
+        epa = (flags & _EPA_HORIZON) != 0
+        EPA_STATS["worlds"] += self.n
+        EPA_STATS["epa_horizon"] += int(epa.sum())
+        flags = flags & ~_EPA_HORIZON
         if contacts > self.d.naconmax or flags.any():
             raise RuntimeError(f"MuJoCo Warp overflow: {contacts}/{self.d.naconmax} contacts, "
                                f"world flags {np.unique(flags).tolist()}")

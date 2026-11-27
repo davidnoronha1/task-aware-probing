@@ -75,6 +75,71 @@ def episode(job: tuple[int, str]) -> list[dict]:
         spent += selector.cost[choice]
 
 
+def run_batched(jobs: list[tuple[int, str]], backend: str, f) -> None:
+    """Same branching protocol, all live episodes in lock-step, simulator calls batched by (primitive, shape).
+
+    Identical (theta, action, seed) requests share one trajectory, so every branch keeps the
+    common random numbers of the scalar version."""
+    from collections import defaultdict
+    from probing.batched_backend import get_backend
+    sim = get_backend(backend)
+    live = []
+    for index, task in jobs:
+        obj = Theta.from_vec(truth.theta[index], str(truth.shape[index]))
+        live.append(dict(index=int(index), task=task, obj=obj, belief=support[obj.shape].copy(),
+                         rng=np.random.default_rng([903, index, TASKS.index(task)]),
+                         spent=0.0, history=[]))
+    while live:
+        probes = defaultdict(list)
+        for e in live:
+            rng = e["rng"]
+            e["seeds"] = [int(s) for s in rng.integers(2**63, size=K)]
+            e["available"] = selector._available(e["spent"], len(e["history"]))
+            e["gains"] = (selector.scores(e["belief"], e["task"], e["belief"].lib, e["spent"],
+                                          len(e["history"]), rng) if e["available"] else {})
+            net = {p: g - selector.penalty * selector.cost[p] for p, g in e["gains"].items()}
+            e["choice"] = max(net, key=net.get) if net and max(net.values()) > 1e-12 else ACT
+            e["base"] = plan(e["belief"], e["task"], e["belief"].lib)
+            for q in e["available"]:
+                probes[q, e["obj"].shape].append((e, q, int(rng.integers(2**63))))
+        for (q, shape), group in probes.items():
+            results = sim.run_probes(q, shape, np.array([e["obj"].vec() for e, _, _ in group]),
+                                     np.array([s for _, _, s in group], dtype=np.uint64), cfg)
+            for (e, _, _), result in zip(group, results, strict=True):
+                b = e["belief"].copy()
+                b.update(q, result)
+                e.setdefault("branches", {})[q] = (b, plan(b, e["task"], b.lib)[0])
+        tasks = defaultdict(list)
+        for e in live:
+            arms = {None: e["base"][0], **{q: a for q, (_, a) in e.get("branches", {}).items()}}
+            for arm, action in arms.items():
+                for s in e["seeds"]:
+                    tasks[e["task"], e["obj"].shape].append((e, arm, action, s))
+        outcomes = defaultdict(list)
+        for (task, shape), group in tasks.items():
+            results = sim.run_tasks(task, shape, np.array([e["obj"].vec() for e, *_ in group]),
+                                    np.array([a for _, _, a, _ in group]),
+                                    np.array([s for *_, s in group], dtype=np.uint64), cfg)
+            for (e, arm, _, _), result in zip(group, results, strict=True):
+                outcomes[id(e), arm].append(result.success)
+        survivors = []
+        for e in live:
+            base = float(np.mean(outcomes[id(e), None]))
+            realized = {q: float(np.mean(outcomes[id(e), q])) - base for q in e["available"]}
+            f.write(json.dumps(dict(index=e["index"], shape=e["obj"].shape, task=e["task"],
+                                    step=len(e["history"]), history=list(e["history"]), spent=e["spent"],
+                                    choice=e["choice"], predicted=e["gains"], realized=realized,
+                                    cost={q: selector.cost[q] for q in e["available"]},
+                                    act_success=base, act_expected=e["base"][1])) + "\n")
+            if e["choice"] != ACT:
+                e["belief"] = e["branches"][e["choice"]][0]
+                e["history"].append(e["choice"])
+                e["spent"] += selector.cost[e["choice"]]
+                survivors.append(e)
+            e.pop("branches", None)
+        live = survivors
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--belief-lib", default=str(ROOT / "results/libraries/train.npz"))
@@ -85,12 +150,20 @@ def main() -> None:
     ap.add_argument("--m", type=int, default=16)
     ap.add_argument("--workers", type=int, default=os.cpu_count())
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--backend", choices=("cpu", "gpu", "warp_cpu", "reference"), default="cpu",
+                    help="cpu: scalar simulator in a process pool; otherwise lock-step batched calls")
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     truth_shapes = Library.load(args.truth_lib).shape
     picks = [i for s in np.unique(truth_shapes) for i in np.flatnonzero(truth_shapes == s)[:args.per_shape]]
     jobs = [(i, t) for i in picks for t in TASKS]
     path = args.out / f"decisions_lambda{args.penalty}.jsonl"
+    if args.backend != "cpu":
+        initialize(args)
+        with open(path, "w") as f:
+            run_batched(jobs, args.backend, f)
+        print(path)
+        return
     with ProcessPoolExecutor(args.workers, initializer=initialize, initargs=(args,)) as pool, open(path, "w") as f:
         for recs in pool.map(episode, jobs, chunksize=4):
             for r in recs:

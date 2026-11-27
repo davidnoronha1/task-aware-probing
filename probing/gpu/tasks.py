@@ -177,9 +177,10 @@ def tasks(task: str, shape: str, thetas: np.ndarray, indices: np.ndarray,
             margin, info = _carry(c, initial, estimate, action, rules, duration)
         env.check()
         values = torch.stack((margin, *info.values()), 1).cpu().numpy()
-        if not np.isfinite(values).all():
-            raise FloatingPointError(f"Nonfinite {shape} {task} trajectory")
+        finite = np.isfinite(values).all(1)
         values = values.tolist()
-        for row, (slack, *metrics) in zip(rows, values):
-            results[row] = TaskResult(task, int(indices[row]), slack > 0, slack, dict(zip(info, metrics)))
+        for row, ok, (slack, *metrics) in zip(rows, finite, values):
+            # A diverged world returns None; the caller reruns it on the CPU reference.
+            results[row] = (TaskResult(task, int(indices[row]), slack > 0, slack, dict(zip(info, metrics)))
+                            if ok else None)
     return results

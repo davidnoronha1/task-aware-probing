@@ -55,6 +55,8 @@ def main() -> None:
     parser.add_argument("--inner-m", type=int, default=4)
     parser.add_argument("--output", "--out", type=Path, default=ROOT / "results/ladder")
     parser.add_argument("--backend", choices=("reference", "gpu", "warp_cpu"), default="gpu")
+    parser.add_argument("--wave-size", type=int, default=8192,
+                        help="Episodes advanced in lock-step; larger waves give larger GPU batches")
     args = parser.parse_args()
     if args.belief == "gru" and args.observe != "sim":
         parser.error("GRU requires --observe sim for raw sequences")
@@ -91,7 +93,7 @@ def main() -> None:
                     yield (*job, policy)
 
         records = run_many(expanded_jobs(), load_config(args.world), workers=args.workers,
-                           backend=args.backend, observe=args.observe, execute=args.execute,
+                           backend=args.backend, wave_size=args.wave_size, observe=args.observe, execute=args.execute,
                            initializer=ladder.initialize, initargs=(args, pairs, replay_path),
                            resolve=resolve)
         with (out / "episodes.jsonl").open("w") as log:

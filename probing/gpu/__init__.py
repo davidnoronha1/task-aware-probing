@@ -1,5 +1,6 @@
 """Shape-homogeneous batches of SO-101 probe and task rollouts."""
 from copy import deepcopy
+import os
 
 import numpy as np
 
@@ -8,7 +9,7 @@ from probing.types import PROBES, ProbeResult, TaskResult
 from . import reference
 
 # Bound physics, CUDA graph scratch, and the control-clock sensor buffers.
-_MAX_WORLDS = 4096
+_MAX_WORLDS = int(os.environ.get("PROBING_GPU_MAX_WORLDS", 4096))
 
 
 def _inputs(thetas, seeds, backend):
@@ -50,6 +51,17 @@ def _rollouts(backend, thetas, seeds, run, actions=None):
     return [deepcopy(results[j]) for j in inverse]
 
 
+def _fallback(results, rerun):
+    """Replace diverged (None) GPU rows with CPU-reference rollouts of the same request."""
+    from .batch_env import EPA_STATS
+    bad = [i for i, r in enumerate(results) if r is None]
+    if bad:
+        EPA_STATS["nonfinite_fallback"] = EPA_STATS.get("nonfinite_fallback", 0) + len(bad)
+        for i, r in zip(bad, rerun(np.array(bad))):
+            results[i] = r
+    return results
+
+
 def run_probes(probe: str, shape: str, thetas: np.ndarray, seeds: np.ndarray,
                cfg: dict, noise: bool = True, backend: str = "gpu") -> list[ProbeResult]:
     """Run the same probe on each object, preserving the supplied order."""
@@ -59,8 +71,9 @@ def run_probes(probe: str, shape: str, thetas: np.ndarray, seeds: np.ndarray,
     if backend == "reference":
         return reference.probes(probe, shape, thetas, seeds, cfg, noise)
     from .probes import probes
-    return _rollouts(backend, thetas, seeds,
-                     lambda rows: probes(probe, shape, thetas[rows], seeds[rows], cfg, noise))
+    results = _rollouts(backend, thetas, seeds,
+                        lambda rows: probes(probe, shape, thetas[rows], seeds[rows], cfg, noise))
+    return _fallback(results, lambda rows: reference.probes(probe, shape, thetas[rows], seeds[rows], cfg, noise))
 
 
 def run_tasks(task: str, shape: str, thetas: np.ndarray, action_indices: np.ndarray,
@@ -75,6 +88,8 @@ def run_tasks(task: str, shape: str, thetas: np.ndarray, action_indices: np.ndar
     if backend == "reference":
         return reference.tasks(task, shape, thetas, indices, seeds, cfg)
     from .tasks import tasks
-    return _rollouts(backend, thetas, seeds,
-                     lambda rows: tasks(task, shape, thetas[rows], indices[rows], seeds[rows], cfg),
-                     actions=indices)
+    results = _rollouts(backend, thetas, seeds,
+                        lambda rows: tasks(task, shape, thetas[rows], indices[rows], seeds[rows], cfg),
+                        actions=indices)
+    return _fallback(results, lambda rows: reference.tasks(task, shape, thetas[rows], indices[rows],
+                                                           seeds[rows], cfg))

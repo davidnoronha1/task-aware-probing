@@ -73,7 +73,7 @@ def probes(probe: str, shape: str, thetas: np.ndarray, seeds: np.ndarray,
     cost = cfg["probes"][probe]["cost"]
     features = np.column_stack(features)
     sequences = resample(seq)
-    if not (np.isfinite(features).all() and np.isfinite(sequences).all()):
-        raise FloatingPointError(f"Nonfinite {shape} {probe} trajectory")
+    finite = np.isfinite(features).all(1) & np.isfinite(sequences.reshape(len(sequences), -1)).all(1)
+    # A diverged world returns None; the caller reruns it on the CPU reference.
     return [ProbeResult(probe, f, s, cost, {} if heights is None else {"held_height_m": float(heights[i])})
-            for i, (f, s) in enumerate(zip(features, sequences))]
+            if ok else None for i, (f, s, ok) in enumerate(zip(features, sequences, finite))]
