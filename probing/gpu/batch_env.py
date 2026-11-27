@@ -12,9 +12,13 @@ from probing.sim.scene import dimensions, inertial, scene_xml
 from probing.types import Theta
 
 
-_EPA_HORIZON = int(mjw.OverflowType.EPA_HORIZON)
-# Running totals of simulated worlds and of worlds that hit an EPA horizon overflow.
-EPA_STATS = {"worlds": 0, "epa_horizon": 0}
+# Accuracy limits (CPU MuJoCo also just stops at these) are counted per world; capacity
+# overflows (contacts, constraints, broad/narrow phase, CCD) stay fatal.
+_SOFT = {name.lower(): int(getattr(mjw.OverflowType, name))
+         for name in ("EPA_HORIZON", "ITERATIONS", "LS_ITERATIONS")}
+_SOFT_MASK = sum(_SOFT.values())
+# Running totals of simulated worlds and of worlds that hit each soft limit.
+EPA_STATS = {"worlds": 0, **dict.fromkeys(_SOFT, 0)}
 
 
 @contextmanager
@@ -116,15 +120,15 @@ class BatchEnv:
     def check(self) -> None:
         """Reject rollouts that exceeded a solver or contact capacity.
 
-        EPA horizon overflow only ends one convex-contact EPA solve early (a rare,
-        single-step contact error in one world), so it is counted, not fatal.
+        EPA horizon and (line-search) iteration limits only make one step of one world
+        less accurate, as on the CPU, so they are counted, not fatal.
         """
         contacts = int(self.d.nacon.numpy()[0])
         flags = self.overflow.cpu().numpy()
-        epa = (flags & _EPA_HORIZON) != 0
         EPA_STATS["worlds"] += self.n
-        EPA_STATS["epa_horizon"] += int(epa.sum())
-        flags = flags & ~_EPA_HORIZON
+        for name, bit in _SOFT.items():
+            EPA_STATS[name] += int(((flags & bit) != 0).sum())
+        flags = flags & ~_SOFT_MASK
         if contacts > self.d.naconmax or flags.any():
             raise RuntimeError(f"MuJoCo Warp overflow: {contacts}/{self.d.naconmax} contacts, "
                                f"world flags {np.unique(flags).tolist()}")

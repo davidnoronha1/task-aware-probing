@@ -63,7 +63,7 @@ def main() -> None:
         lib.meta["backend"] = args.backend
     if args.backend in ("gpu", "warp_cpu"):
         from probing.gpu.batch_env import EPA_STATS
-        lib.meta["epa_horizon_overflow"] = dict(EPA_STATS)
+        lib.meta["gpu_numerics"] = dict(EPA_STATS)
         print(f"GPU numerics: {EPA_STATS}")
     lib.meta.update(split=args.split, seed=seed, range_scale=args.range_scale,
                     config=args.config, task_repeats=args.task_repeats)
