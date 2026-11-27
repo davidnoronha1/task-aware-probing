@@ -44,6 +44,8 @@ def main() -> None:
     parser.add_argument("--split", choices=SPLIT_SEEDS, required=True)
     parser.add_argument("--range-scale", type=float, default=1.)
     parser.add_argument("--config", default="nominal")
+    parser.add_argument("--backend", choices=("cpu", "reference", "gpu", "warp_cpu"), default="cpu")
+    parser.add_argument("--batch-size", type=int, default=4096)
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--n-noise-repeats", type=int, default=8)
     parser.add_argument("--task-repeats", type=int, default=2)
@@ -55,7 +57,10 @@ def main() -> None:
     rng = np.random.default_rng(seed)
     objects = sample_objects(cfg, args.split, args.shapes, args.n, args.range_scale, rng)
     start = perf_counter()
-    lib = build(objects, cfg, rng, args.workers, args.n_noise_repeats, args.task_repeats)
+    lib = build(objects, cfg, rng, args.workers, args.n_noise_repeats, args.task_repeats,
+                backend=args.backend, batch_size=args.batch_size)
+    if args.backend != "cpu":
+        lib.meta["backend"] = args.backend
     lib.meta.update(split=args.split, seed=seed, range_scale=args.range_scale,
                     config=args.config, task_repeats=args.task_repeats)
     out.parent.mkdir(parents=True, exist_ok=True)
