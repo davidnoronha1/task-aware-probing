@@ -2,6 +2,77 @@
 
 Running notes on experiments, newest first. Raw outputs live in `$DATA_ROOT/results/` (not tracked).
 
+## 2026-11-27 — G5: GPU rerun with 8-trial tables
+
+The MuJoCo Warp rerun used six noisy probe runs per library feature mean and eight task trials per action (up from two). The GRU was retrained on 60,000 GPU histories. The four primary runs each used the same 1,500 test objects as the CPU study, three tasks, 16 policies and episode seed 0. The four held-out ladders also finished. Outputs, including both stopping-rule runs, are under `$DATA_ROOT/results/g5/`.
+
+**Library check.** The CPU and GPU test tables contain identical objects, and their mean success differs by at most 0.4 percentage points per shape and task. Per-action success correlations range from 0.94 to 0.96, except for bottle push (0.72). Mean maximum tabulated success falls by 7.2 points for bottle push and by up to 3.1 points for tall-box tasks. Increasing the number of trials reduces the upward selection bias in these maxima, and this comparison also changes the simulation backend.
+
+### RQ1 — Success at matched probe cost
+
+Task-aware minus information gain in percentage points, with paired 95% bootstrap CIs over objects (300 resamples). The cost range is shared by the two selectors within each cell. Bold indicates a CI above zero.
+
+| Belief and world | Lift | Push | Carry | CPU lift / push / carry |
+| --- | --- | --- | --- | --- |
+| PF, nominal | **+2.8 [1.9, 3.6]** | **+1.7 [0.8, 2.6]** | +0.6 [−0.4, 1.4] | +3.2 / +0.9 / +0.8 |
+| GRU, nominal | **+2.0 [1.3, 2.8]** | **+1.8 [0.9, 2.6]** | **+3.1 [2.3, 3.9]** | +2.7 / +1.1 / +2.5 |
+| PF, gap 30% | **+3.0 [2.0, 4.2]** | **+1.8 [0.8, 2.9]** | −0.5 [−1.7, 0.7] | +1.7 / +1.7 / +0.3 |
+| GRU, gap 30% | **+2.0 [1.1, 3.0]** | **+2.4 [1.4, 3.3]** | **+1.2 [0.01, 2.4]** | +2.7 / +1.8 / +0.6 |
+
+Ten of twelve GPU intervals clear zero, including the borderline GRU gap carry result (95% CI [0.1, 2.4] with 5,000 resamples). The median point estimate is +1.9 points. These intervals quantify test-object uncertainty for the saved runs.
+
+**Baselines.** Success percentages are in lift / push / carry order.
+
+| Belief and world | No probing | All probes | Nominal-physics oracle |
+| --- | --- | --- | --- |
+| PF, nominal | 49.0 / 54.8 / 46.8 | 83.7 / 78.4 / 71.0 | 90.3 / 84.0 / 89.9 |
+| GRU, nominal | 49.1 / 55.5 / 46.7 | 86.8 / 83.1 / 76.0 | 90.5 / 84.3 / 89.9 |
+| PF, gap 30% | 47.7 / 51.7 / 44.1 | 77.3 / 71.3 / 58.8 | 83.3 / 56.9 / 82.2 |
+| GRU, gap 30% | 48.1 / 50.8 / 44.1 | 81.5 / 73.9 / 59.3 | 82.8 / 56.5 / 82.2 |
+
+The oracle knows the true properties and chooses an action using nominal-physics tables. It is 7–11 points stronger in the gap than its CPU counterpart. In the GPU gap runs, all-probe success exceeds the oracle on push (GRU 73.9% vs. 56.5%). On lift the GRU and oracle are close (81.5% vs. 82.8%).
+
+### RQ2 — Probe choice on the same objects
+
+At λ = 0.08 for task-aware and λ = 0.8 for information gain, the fraction of objects receiving different probe sets across tasks is 97% vs. 60% for nominal PF, 94% vs. 78% for nominal GRU, and 95% vs. 79% for gap GRU. CPU ranges were 96–97% and 60–74%, respectively.
+
+### RQ3 — Stopping rule and VOI calibration
+
+Nominal PF, 900 objects × three tasks, 16 lookahead samples and eight paired task executions per branch. Values are percentage points with 95% CIs clustered by object and task. The stop rows branch to the remaining probe with the highest predicted net value.
+
+| λ | Decision | n | Predicted gain | Realized gain [95% CI] | Realized net [95% CI] |
+| --- | --- | --- | --- | --- | --- |
+| 0.08 | Continue | 4,876 | 22.1 | +15.8 [14.8, 16.9] | **+8.6 [7.6, 9.6]** |
+| 0.08 | Stop | 2,506 | 1.5 | −0.5 [−1.2, 0.1] | **−4.8 [−5.5, −4.1]** |
+| 0.3 | Continue | 1,880 | 27.2 | +22.8 [20.8, 24.8] | **+5.0 [3.1, 7.1]** |
+| 0.3 | Stop | 2,691 | 8.2 | +6.3 [5.1, 7.5] | **−9.9 [−11.1, −8.7]** |
+
+For continued probes, the realized-to-predicted gain ratio rose from 66% to 72% at λ = 0.08 and from 79% to 84% at λ = 0.3. At λ = 0.08, a mean predicted gain of 7.2 points still yields 3.6 points in live simulation. The residual error calls into question the CPU entry's explanation that two-trial tables were the main cause. The backend changed alongside trial count, so the rerun cannot isolate their contributions. Fixed support, finite lookahead sampling and potential PF overconfidence remain hypotheses.
+
+### RQ4 — Simulating a library for each unseen shape
+
+The fallback PF pools the three training shapes. The shape-specific PF uses an independently sampled nominal library of 2,048 objects for each visible new shape. Evaluation uses the same objects and seeds under both approaches. Mild combines 300 medium boxes and 300 short bottles. Wide uses 500 wide boxes.
+
+| Shapes | Task | No probing, fallback → shape-specific | All probes, fallback → shape-specific | All-probes gain [95% paired CI], pp | Oracle, fallback → shape-specific |
+| --- | --- | --- | --- | --- | --- |
+| Mild | Lift | 35.0 → 38.7 | 64.7 → 79.5 | +14.8 [10.8, 18.8] | 89.8 → 90.5 |
+| Mild | Push | 23.5 → 53.0 | 37.8 → 76.0 | +38.2 [33.3, 42.7] | 80.0 → 80.2 |
+| Mild | Carry | 35.7 → 39.7 | 40.5 → 58.3 | +17.8 [13.2, 22.8] | 88.2 → 88.3 |
+| Wide | Lift | 34.4 → 45.0 | 60.2 → 79.0 | +18.8 [12.8, 24.6] | 98.0 → 98.0 |
+| Wide | Push | 47.8 → 65.0 | 53.4 → 94.4 | +41.0 [36.6, 45.4] | 94.4 → 94.4 |
+| Wide | Carry | 21.4 → 25.2 | 36.2 → 40.0 | +3.8 [−1.2, 8.8] | 88.6 → 88.6 |
+
+Baseline values are success percentages. The all-probes CIs use 2,000 paired bootstrap resamples within each shape group and task. The oracle is scored in each run, so small changes in live execution can appear even though its nominal truth library is shared. With the new library, push is near the oracle for mild shapes and matches it on the wide box. Wide-box carry remains 48.6 points below the oracle with all probes.
+
+| Support and shapes | Lift | Push | Carry |
+| --- | --- | --- | --- |
+| Fallback, mild | +3.4 [1.3, 5.3] | +4.8 [2.8, 6.9] | +2.4 [0.6, 4.0] |
+| Shape-specific, mild | +2.9 [1.5, 4.2] | +2.7 [1.6, 4.0] | +0.9 [−1.0, 2.7] |
+| Fallback, wide | +10.4 [8.8, 12.1] | −4.5 [−6.4, −2.8] | +2.4 [1.0, 4.1] |
+| Shape-specific, wide | +1.2 [−0.4, 2.9] | −0.1 [−0.9, 0.9] | −0.8 [−2.2, 0.7] |
+
+The second table gives task-aware minus information gain at matched cost within each support condition. For example, the wide-box push comparison is over costs 0–2.86 with fallback and 0–0.93 with shape-specific support. The all-probes table holds probe cost fixed when comparing support conditions.
+
 ## 2026-11-26 — Seed robustness of the matched-cost result (`$DATA_ROOT/results/seeds/`)
 
 Setup:

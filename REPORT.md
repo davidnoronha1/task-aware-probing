@@ -1,6 +1,6 @@
 # Probe Only What the Task Needs: Task-Aware Physical Probing Under a Reality Gap
 
-*Technical report draft (2026-11-26). Simulation only. Code: this repository. Full numbers: `RESULTS.md`.*
+*Technical report draft (2026-11-28). Simulation only. Full results and the CPU replication are in [RESULTS.md](RESULTS.md).*
 
 ## Abstract
 
@@ -14,14 +14,13 @@ We study this with a simulated SO-101-class arm in MuJoCo that has only servo-le
 - We compare against task-agnostic information gain (the same loop, but the value is entropy reduction) and against no-probing, random, all-probes and oracle baselines.
 - Testing uses 1500 held-out objects and three tasks on the same objects (lift-and-place, push-to-target, carry-with-tilt), with execution in live simulation.
 
-**Findings:**
-- **Task-aware ≥ information gain in 17 of 18 conditions.** Each comparison is of average success across the same probe-cost range. Task-aware is significantly better in 12 conditions, but the margin is modest (typically +1 to +3 points). The sign held in all 27 repeat runs (extra episode seeds, and retrained GRUs).
-- **Task-aware reaches near-full-probing success with 8–64% less probing cost** (median 29%).
-- **The chosen probes change with the task on the same object** (96–97% of objects, against a 60–74% noise floor for information gain).
-- **The stopping rule makes the right call on average.** At stop decisions, one more probe would have lost 4.7–9.7 points net of its cost. The predicted VOI is monotone but about 1.3–2× too optimistic.
-- **A learned belief beats the explicit one,** by 1–8 points.
-- **In a mismatched "reality-gap" world, probing beats an oracle that knows the true properties but plans with nominal physics** on pushing (74% against 46%).
-- **Unfamiliar shapes remain the main failure mode.**
+**Findings**
+
+- **Task-aware probing improves matched-cost success by a median of 1.9 percentage points.** Ten of twelve primary GPU comparisons have paired 95% intervals above zero. The CPU study found a similar effect, and the sign held in all 27 CPU repeat runs.
+- **Probe choice depends on the task.** Across the three reported comparisons, task-aware selection used different probe sets across tasks on 94–97% of objects, versus 60–79% for information gain.
+- **The stopping rule makes the right call on average.** At stop decisions, one more probe loses 4.8–9.9 points after accounting for its cost. Predicted gains still overstate realized gains.
+- **In the perturbed world, the GRU with all probes reaches 74% on push**, compared with 57% for an oracle that knows the hidden properties and plans with nominal physics.
+- **An independently simulated library for an unseen shape largely closes the push gap to the oracle.** Wide-box carry remains difficult, with 40% success against an 89% oracle.
 
 ## 1. Problem and research questions
 
@@ -55,7 +54,7 @@ The action tables are designed so that cautious actions also fail. The right act
 ## 2. Method
 
 **Simulator** (`probing/sim/`):
-- MuJoCo 3.17 with the SO-101 MJCF from TheRobotStudio.
+- MuJoCo Warp 3.17 for the main GPU experiments and MuJoCo 3.17 for the CPU replication, both with the SO-101 MJCF from TheRobotStudio.
 - The object is a thin shell plus a hidden point weight. Friction and CoM are set per object.
 - Sensing mimics Feetech servos: 4096-tick encoders with noise, low-passed and quantised load with noise, and a noisy object pose estimate (4 mm, 2°).
 - Probes start from a canonical pose relative to the *estimated* object pose, so pose noise propagates into the probe readings.
@@ -64,24 +63,25 @@ The action tables are designed so that cautious actions also fail. The right act
 - θ and the shape;
 - per-probe features: 3 summaries per probe, the mean over 6 noisy runs;
 - the per-object feature variance;
-- per-action success: the mean of 2 noisy task runs.
+- per-action success: the mean of eight noisy task runs in the main experiments and two in the CPU replication.
 
-There are four splits:
+The study uses these object splits.
 
 | Split | Objects |
 | --- | --- |
 | Train (belief support) | 2048 per shape |
-| Validation | 300 per shape |
+| Validation (CPU study) | 300 per shape |
 | Test | 500 per shape |
-| Held-out shapes | Mild: medium box and short bottle, 300 each. Hard: wide box, 500 |
+| Held-out shape evaluation | Medium box and short bottle, 300 each. Wide box, 500 |
+| Held-out shape-specific support | 2,048 independently sampled objects per new shape |
 
-**Beliefs.** The shape is visible, so each belief covers only training objects of that shape. Unseen shapes fall back to all training shapes.
+**Beliefs.** The shape is visible, so beliefs use matching library objects when available. The held-out PF experiment compares pooling all three training shapes with simulating support for each new shape in advance.
 
 - **Particle filter.** Weights on the library support, with a diagonal Gaussian likelihood on probe features. The noise is pooled per shape from the stored variances. A robust variant leaves the belief unchanged when a reading lies outside the predictive ellipsoid of every non-negligible particle.
 - **GRU ensemble.**
   - Five GRUs read the *raw* 64 × 12 servo sequences of each probe and output a Gaussian over θ.
-  - They are trained on 60k simulated probe histories and mapped back onto library weights by wᵢ ∝ p(θᵢ).
-  - At 4 probes the RMSE is 21 g for mass, 0.06 for friction and 8 / 5 mm for CoM x / y. 90% interval coverage is 0.95–0.99.
+  - The GPU ensemble is trained on 60,000 simulated histories and mapped back onto library weights by wᵢ ∝ p(θᵢ).
+  - On the GPU held-out history split at four probes, the RMSE is 22 g for mass, 0.06 for friction and 7 / 5 mm for CoM x / y. Empirical coverage of the nominal 90% intervals is 0.95–0.99.
 
 **Planner.** a* = argmaxₐ Σᵢ wᵢ sᵢ(a), the action with the highest expected success under the belief.
 
@@ -102,118 +102,100 @@ There are four splits:
 - slightly higher sensing noise;
 - a stiffer, differently damped contact model.
 
-**Evaluation** (`scripts/run_ladder.py`, `scripts/matched_cost.py`):
+**Evaluation** (`scripts/run_ladder_batched.py`, `scripts/matched_cost.py`):
 - Every policy sees the same object, sensor-noise streams and execution seed (paired design).
 - Probes and the chosen task action run in live simulation of the evaluation world.
 - Each adaptive selector is swept over λ, giving success-versus-cost curves.
 - **Headline statistic:** mean success over the cost range the two curves share, interpolated, with no probing anchoring cost 0. Its CI comes from a paired bootstrap over test objects.
-- 1 seed × 1500 objects × 3 tasks × 20 policies per condition; 384k episodes in total for the final runs.
+- The four primary GPU conditions each use episode seed 0, 1,500 objects, three tasks and 16 policies (72,000 episodes per condition). The held-out ladders add 105,600 episodes.
 
 ## 3. Results
 
-![Success vs. probe cost](results/figures_final/success_vs_cost.png)
+![GPU success versus probe cost for the primary conditions and the wide-box fallback](results/figures_g5/success_vs_cost.png)
 
-### RQ1: task-aware vs. information gain
+### RQ1 — Task-aware selection versus information gain
 
-**Baseline table** (success %, with mean probe cost in brackets for the adaptive selectors). Probing everything costs 3.5.
+Success is measured in percent. Probing everything costs 3.5. Parentheses show mean probe cost for task-aware at λ = 0.08.
 
 | Condition | Task | No probing | All probes | Task-aware λ = 0.08 | Oracle |
 | --- | --- | --- | --- | --- | --- |
-| PF, nominal | Lift | 48.8 | 83.5 | 84.1 (1.79) | 83.3 |
-| | Push | 55.7 | 77.2 | 77.2 (1.36) | 76.3 |
-| | Carry | 47.5 | 70.5 | 70.2 (2.03) | 81.3 |
-| GRU, nominal | Lift | 48.8 | 84.9 | 83.7 (1.51) | 83.3 |
-| | Push | 55.7 | 80.1 | 78.5 (1.46) | 76.3 |
-| | Carry | 47.5 | 76.5 | 73.5 (1.78) | 81.3 |
-| GRU, gap 30% | Lift | 48.3 | 81.6 | 78.8 (1.44) | 74.8 |
-| | Push | 50.5 | 73.6 | 71.9 (1.54) | 46.0 |
-| | Carry | 44.5 | 65.2 | 59.1 (1.83) | 73.7 |
+| PF, nominal | Lift | 49.0 | 83.7 | 83.7 (1.78) | 90.3 |
+| | Push | 54.8 | 78.4 | 76.7 (1.21) | 84.0 |
+| | Carry | 46.8 | 71.0 | 71.9 (2.03) | 89.9 |
+| GRU, nominal | Lift | 49.1 | 86.8 | 83.9 (1.39) | 90.5 |
+| | Push | 55.5 | 83.1 | 79.1 (1.37) | 84.3 |
+| | Carry | 46.7 | 76.0 | 73.9 (1.77) | 89.9 |
+| PF, gap 30% | Lift | 47.7 | 77.3 | 76.1 (1.92) | 83.3 |
+| | Push | 51.7 | 71.3 | 71.7 (1.20) | 56.9 |
+| | Carry | 44.1 | 58.8 | 57.1 (2.10) | 82.2 |
+| GRU, gap 30% | Lift | 48.1 | 81.5 | 77.8 (1.39) | 82.8 |
+| | Push | 50.8 | 73.9 | 72.3 (1.45) | 56.5 |
+| | Carry | 44.1 | 59.3 | 57.3 (1.85) | 82.2 |
 
-**Matched-cost comparison with information gain** (full table in `RESULTS.md`, FINAL section):
-- Task-aware ≥ information gain in **17 of 18** condition × task cells: **12 significantly better** and 5 ties within the CI.
-- The typical margin is **+1 to +3 points** of curve-average success, largest and most consistent on lift and place (+1.7 to +3.2).
-- The one significant loss is wide-box push (−6.1). There the grasp probes physically misbehave and the belief support does not cover the shape.
+At matched cost, task-aware leads by **2.0–3.0 percentage points on lift** and **1.7–2.4 on push** across the four primary conditions. Carry ranges from −0.5 to +3.1 points. Ten of twelve paired 95% bootstrap intervals lie above zero, including the borderline GRU gap carry comparison. The nominal PF and gap PF carry intervals include zero. CPU runs show a similar advantage on lift and push. [Full matched-cost table and CPU comparison](RESULTS.md#rq1--success-at-matched-probe-cost)
 
-**Cost to reach near-full-probing success** (all-probes success − 2 points; interpolated from the λ sweep, point estimates):
+The table below estimates the cost to reach within two points of all-probes success, using linear interpolation from the λ sweep and the no-probing anchor. Each cell gives task-aware / information gain. A dash means both sweeps fell short.
 
-| Condition | Lift: task-aware / info gain | Push | Carry |
+| Condition | Lift | Push | Carry |
 | --- | --- | --- | --- |
-| PF, nominal | 1.54 / 2.09 | 0.79 / 1.31 | 1.34 / 1.76 |
-| GRU, nominal | 1.33 / 1.88 | 1.36 / 1.48 | 2.03 / 2.54 |
-| PF, gap 30% | 2.02 / 2.67 | 0.52 / 1.45 | 1.02 / 1.76 |
-| GRU, gap 30% | 2.13 / 3.47 | 1.45 / 2.49 | 2.92 / 3.47 |
+| PF, nominal | 1.59 / 2.02 | 1.10 / 2.02 | 1.36 / 1.57 |
+| GRU, nominal | 1.70 / 1.94 | 2.09 / 1.85 | 1.79 / 2.44 |
+| PF, gap 30% | 1.87 / 2.81 | 0.56 / 1.45 | 1.23 / 1.99 |
+| GRU, gap 30% | — | 1.27 / 1.40 | 1.81 / 1.04 |
 
-**Answer to RQ1: yes, but the effect is modest.**
-- Task-aware gets to the same success level with 8–64% less probing cost than information gain (median 29%).
-- Both get there with roughly half the cost of probing everything.
-- Success *at* a given cost differs by only 1–3 points, because the two curves converge once the budget allows the informative probes anyway.
+Task-aware needs less cost in nine cells, while information gain needs less cost for nominal GRU push and gap GRU carry. These are point estimates at a single success threshold. The matched-cost comparison averages over the whole shared range.
 
-### RQ2: the probes change with the task
+### RQ2 — The probes change with the task
 
-![Probe choice per task](results/figures_final/probe_choice.png)
+![GPU probe choice per task](results/figures_g5/probe_choice.png)
 
-Same 1500 objects; task-aware at λ = 0.08 and information gain at λ = 0.8, which run at similar mean cost.
-- **Information gain's probe mix is identical across tasks** to within about 2 points, as it must be.
-- **Task-aware uses different probes per task,** in line with physical intuition. Pushing relies on the two pushes and rarely tilts (PF: tilt in 37% of push episodes against 97% for lift). Lift and carry rely on the mass and CoM probes.
-- **On the same object, task-aware runs a different probe set under different tasks for 96–97% of objects.** Information gain does so for 60–74%, a rate that comes only from noisy readings.
-- **Task-aware also stops earlier:** 1.4–2.2 probes against 2.1–2.8.
-- **Which mass/CoM probe is preferred depends on the belief.** The PF prefers tilt; the GRU prefers small lift, whose raw load trace it can exploit. The explicit PF summarises the trace in three hand-picked features and loses that information.
+On the same 1,500 objects, we compare task-aware at λ = 0.08 with information gain at λ = 0.8. Information gain's per-probe frequencies vary by at most about two percentage points across tasks. Its probe sets can still vary for individual objects when observations or lookahead samples change.
 
-### RQ3: stopping-rule calibration
+| Condition | Objects with a different probe set across tasks, task-aware | Information gain |
+| --- | --- | --- |
+| PF, nominal | 97% | 60% |
+| GRU, nominal | 94% | 78% |
+| GRU, gap 30% | 95% | 79% |
 
-Setup (`scripts/stopping_check.py`):
-- PF belief, nominal world, task-aware selection.
-- 900 test objects × 3 tasks.
-- At *every* decision point the world is branched: act now, or run each available probe once in live simulation, update and then act.
-- Each branch executes the task 8 times with shared seeds.
-- The realized gain of a probe is the change in measured success. Its net value subtracts λ × cost.
+For nominal PF, task-aware tilt is selected for 97% of lift episodes and 28% of push episodes. Nominal GRU often uses small lift for lift-and-place (81%). Task-aware averages 1.4–2.2 probes across the plotted settings, while information gain averages 2.2–2.7.
 
-![VOI calibration](results/figures_final/voi_calibration_0.08.png)
+### RQ3 — Stopping-rule calibration
 
-| λ | Decision | n | Predicted gain | Realized gain (95% CI) | Realized net of λ·cost |
+For the nominal PF, we branched each decision on 900 test objects across three tasks. One branch acts immediately, and each alternative branch runs one remaining probe and then acts. Branches share eight task-execution seeds. Net gain subtracts λ times probe cost from realized success gain. At stop decisions the table shows the probe with the highest predicted net value among those still available.
+
+![GPU value-of-information calibration at lambda 0.08](results/figures_g5/voi_calibration_0.08.png)
+
+| λ | Decision | n | Predicted gain | Realized gain [95% CI] | Realized net [95% CI] |
 | --- | --- | --- | --- | --- | --- |
-| 0.08 | Continue: the chosen probe | 5026 | 22.2 | +14.7 (13.7–15.7) | **+7.4** (6.4–8.4) |
-| 0.08 | Stop: best remaining probe instead | 2493 | 1.5 | −0.4 (−1.1–0.4) | **−4.7** (−5.5 to −4.0) |
-| 0.3 | Continue: the chosen probe | 1897 | 27.9 | +22.1 (20.1–24.1) | **+4.1** (2.1–6.0) |
-| 0.3 | Stop: best remaining probe instead | 2692 | 8.1 | +6.6 (5.4–7.7) | **−9.7** (−10.9 to −8.5) |
+| 0.08 | Continue | 4,876 | 22.1 | +15.8 [14.8, 16.9] | **+8.6 [7.6, 9.6]** |
+| 0.08 | Stop | 2,506 | 1.5 | −0.5 [−1.2, 0.1] | **−4.8 [−5.5, −4.1]** |
+| 0.3 | Continue | 1,880 | 27.2 | +22.8 [20.8, 24.8] | **+5.0 [3.1, 7.1]** |
+| 0.3 | Stop | 2,691 | 8.2 | +6.3 [5.1, 7.5] | **−9.9 [−11.1, −8.7]** |
 
-**Stopping decisions are right on average:**
-- When the rule stops, one more probe would have cost more than it gained, at both λ and for every task.
-- At λ = 0.08 there is nothing left to gain (−0.4 points).
-- When the rule continues, the chosen probe pays for itself (+4 to +7 points net).
-- The marginal cases are carry and lift at λ = 0.3, where the net gain's CI includes 0.
+The chosen probe pays for itself on average at both penalties. A further probe at stop decisions has negative mean net value for every task. Gain estimates still run high. At λ = 0.08, probes predicted to add 7.2 points on average add 3.6 points in simulation. For continued probes, the realized share of predicted gain rose from 66% to 72% at λ = 0.08 and from 79% to 84% at λ = 0.3. [Calibration at λ = 0.3](results/figures_g5/voi_calibration_0.3.png)
 
-**The VOI estimate is monotone but over-optimistic:**
-- Probes predicted to add more do add more.
-- Realized gains are about 50–80% of predicted for predicted gains above 2 points. Tilt is the most over-valued at stop decisions.
-- Likely cause: the belief's success tables come from 2 noisy runs per action. The planner's *expected* success therefore carries a winner's-curse bias, and the predicted gain from a sharper posterior inherits it.
-- The bias makes the rule probe somewhat too eagerly at low λ, not too little.
-- Refitting the tables with more runs, or a shrinkage estimate of success, would be the fix.
+The CPU draft attributed most of the optimism to selecting actions from noisy two-trial success tables. The remaining gap with eight trials weakens that explanation. The backend and trial count changed together, so their individual contributions remain unresolved. Fixed support, 16-sample lookahead and possible PF overconfidence are candidates for further study. The experiment measures the net value of a single additional probe followed by acting.
 
-This check is myopic, like the rule itself: it scores one extra probe followed by acting, not an optimal continuation.
+### RQ4 — Robustness
 
-### RQ4: robustness
+**Sensor noise.** In the CPU sweep over 0.5–4× sensor noise, probing still adds 10–20 points at 4× noise. Task-aware matches or exceeds information gain at every tested level, with gains of 3–7 points on lift. Pose error also degrades the execution of the oracle's actions.
 
-- **Sensor noise** (0.5–4× all noise standard deviations, beliefs re-estimated at each level):
-  - Probing still adds 10–20 points over no probing at 4× noise.
-  - Task-aware ≥ information gain at every level, by +3 to +7 points on lift.
-  - Noise hurts the oracle as well, since pose error degrades execution. It also degrades the probes themselves: at 2× noise, tilt within-object noise rises 9–30×, because the grasp is placed less precisely.
-- **Reality gap 30%:**
-  - Every method loses 3–13 points.
-  - The oracle that knows the true θ but uses nominal-physics success tables drops to 46% on push. Probing in the true world reaches 69–74%.
-  - Part of the mismatch is absorbed because probe readings come from the true world: the belief moves to library objects that *behave like* the object in the gap world. This is useful, but it is not identification of θ.
-  - Task-aware's advantage persists (+1.7 to +2.7 on lift and push).
-  - Gap levels of 50% and above broke the scripted controller, so they are not reported.
-- **Held-out shapes:**
-  - Mild (medium box, short bottle): success is 33–65%, against an oracle of 68–80%.
-  - Hard (wide box): the grasp probes misbehave, and probing can be worse than not probing (push).
-  - The GRU transfers better to the mild shapes (medium box lift / push / carry 81 / 62 / 56 against the PF's 73 / 30 / 40).
-  - Robust outlier rejection rescues the PF on the wide box (fixed-probe push 11% → 50%). It does not close the gap to the oracle.
+**Reality gap.** In the GPU rerun, all-probe success drops by about 4–17 points at gap level 30% across beliefs and tasks. On push, the nominal-physics oracle drops from about 84% to 57%, while the GRU with all probes reaches 74%. On lift, the GRU and oracle score 81.5% and 82.8%. Probe observations reflect the perturbed world, so the belief can favour nominal library objects that behave similarly under the probe. The scripted controller failed at gap levels of 50% and higher in the CPU sweep.
 
-### Explicit vs. learned belief
+**Unseen shapes.** We compared pooling familiar shapes with precomputing a nominal library of 2,048 objects for each visible new shape. The evaluation set and nominal truth tables were shared. The two mild shapes are medium box and short bottle.
 
-- **The GRU ensemble beats the particle filter with the same probes** (all four probes: lift / push / carry 84.9 / 80.1 / 76.5 against 83.5 / 77.2 / 70.5). The lead holds in the gap world (all probes, gap 30%: 81.6 / 73.6 / 65.2 against 76.5 / 68.2 / 57.4).
-- **The task-aware advantage holds under both beliefs.** The GRU needed its own lookahead: driving the GRU with particle-filter lookahead inflated an earlier result (+9.6 points, later corrected to +2.7).
+| Shape group | Lift | Push | Carry |
+| --- | --- | --- | --- |
+| Mild, fallback | 64.7 | 37.8 | 40.5 |
+| Mild, shape-specific | 79.5 | 76.0 | 58.3 |
+| Mild, oracle | 90.5 | 80.2 | 88.3 |
+| Wide box, fallback | 60.2 | 53.4 | 36.2 |
+| Wide box, shape-specific | 79.0 | 94.4 | 40.0 |
+| Wide box, oracle | 98.0 | 94.4 | 88.6 |
+
+The PF rows use all four probes at the same cost. Shape-specific support brings push to within 4.2 points of the mild-shape oracle and matches the wide-box oracle. Wide-box lift gains 18.8 points, and wide-box carry gains only 3.8 points (95% paired CI −1.2 to 8.8). The no-probing wide-box push baseline also rises from 47.8% to 65.0%, showing that part of the benefit comes from planning with a shape-matched prior. With wide-box fallback, task-aware loses to information gain on push by 4.5 points at matched cost. With shape-specific support, their difference is −0.1 points and the CI spans zero. [Full held-out baselines and paired comparisons](RESULTS.md#rq4--simulating-a-library-for-each-unseen-shape)
+
+**Explicit and learned beliefs.** With all probes, GRU gains 3.1, 4.7 and 5.0 points over nominal PF on lift, push and carry. In the gap, the gains are 4.2, 2.6 and 0.5 points. The GRU uses lookahead based on raw sequences from library objects. The CPU study found that substituting particle-filter lookahead for the GRU inflated its apparent task-aware advantage.
 
 ## 4. Relation to prior work
 
@@ -234,25 +216,44 @@ ASID (2024) is the Fisher-information counterpart of our information-gain baseli
 
 ## 5. Limitations
 
-- **Simulation only.** The "reality gap" is a second simulator, not reality.
-- **Limited seeds.** We repeated the runs with three episode seeds (PF) and three GRU training seeds; the sign held in 27 of 27 runs, with a spread of about ±1 point. The libraries were built only once.
-- **Myopic, library-bound decisions.**
-  - Values and posteriors live on a fixed support of 2048 objects per shape.
-  - Success tables come from 2 runs per action, so they are noisy and carry a winner's-curse bias in the planner's expected success (see RQ3).
-  - Two-step lookahead added nothing significant.
-- **Fixed, hand-designed probes and open-loop task actions.**
-- **Effect size.** The task-aware advantage at matched cost is small compared with the gain from probing at all, and from a better belief.
-- **Unseen geometry breaks the probes.** No belief fixes a probe that physically misbehaves.
+- **Simulation only.** The reality gap is a controlled perturbation of simulated physics and sensing. The work has yet to be validated on a physical arm.
+- **Backend differences.** GPU and CPU per-action success tables correlate at 0.94–0.96 for most shape-task pairs and 0.72 for bottle push. The tables also differ in trial count. Both backends give a similar matched-cost advantage on the primary tasks.
+- **Limited seeds.** The main GPU comparison uses one episode seed and one trained ensemble. The CPU seed repeats held the sign in 27 of 27 comparisons. The library was built once per split for each backend.
+- **Myopic, library-bound decisions.** Each shape uses fixed support of 2,048 objects. The eight task trials per action still leave estimation noise, and one-step lookahead overstates gains. Two-step lookahead added no significant benefit in the CPU study.
+- **Fixed probes and actions.** Hand-designed probes and open-loop actions can fail on new geometries. The shape-specific library improves several tasks, and a large carry gap persists on the wide box. The three new support tables took about 68 minutes to build on the shared GPU.
+- **Modest effect size.** At matched cost, the gain from choosing probes for the task is smaller than the gain from probing at all.
 
 ## 6. Reproducing
 
+Run from the repository root on the configured CUDA host. The [G5 scripts](scripts/g5/) use project-specific absolute data paths. On another host, adapt those paths and provision writable directories for the libraries, results, temporary files and Warp cache. This sequence builds the libraries, regenerates and trains the GRU, then evaluates the policies and the stopping rule.
+
 ```bash
-.venv/bin/python scripts/build_library.py ...          # libraries
-.venv/bin/python scripts/gen_gru_data.py ... && scripts/train_gru.py ...
-.venv/bin/python scripts/run_ladder.py --belief pf --robust --observe sim --execute sim \
-    --truth-lib results/libraries/test.npz --world nominal --lambdas task_aware=... info_gain=... --output ...
-.venv/bin/python scripts/matched_cost.py ...; scripts/make_figures.py ...; scripts/probe_choice.py ...
-.venv/bin/python scripts/stopping_check.py --out ...; scripts/stopping_report.py ...
+G=$DATA_ROOT/g5
+R=$DATA_ROOT/results/g5
+export TMPDIR=$DATA_ROOT/tmp
+export WARP_CACHE_PATH=$DATA_ROOT/warp_cache
+export PROBING_GPU_MAX_WORLDS=16384
+mkdir -p "$G/gru" "$R/rq3" "$TMPDIR" "$WARP_CACHE_PATH"
+bash scripts/g5/build_libs.sh
+bash scripts/g5/build_libs2.sh
+.venv/bin/python scripts/gen_gru_data.py --library "$G/libs/train.npz" --n 60000 \
+  --backend gpu --out "$G/gru/sim_train_gpu.npz"
+.venv/bin/python scripts/train_gru.py --data "$G/gru/sim_train_gpu.npz" \
+  --seed 42 --epochs 40 --batch-size 512 --device cuda --output "$G/gru/seed0"
+bash scripts/g5/run_all.sh
+bash scripts/g5/rq3.sh
 ```
 
-Exact arguments for each run are stored in its `run.json` in `$DATA_ROOT/results/final/`.
+Generate the matched-cost tables and figures from the saved episodes and decisions.
+
+```bash
+.venv/bin/python scripts/matched_cost.py --boot 300 "$R"/{pf_test_nominal,gru_test_nominal,pf_test_reality_gap_030,gru_test_reality_gap_030,pf_heldout_mild,pf_heldout_wide,pf_heldout_mild_otf,pf_heldout_wide_otf}
+.venv/bin/python scripts/make_figures.py --results "$R" --out results/figures_g5
+.venv/bin/python scripts/probe_choice.py --results "$R" --out results/figures_g5
+for lambda in 0.08 0.3; do
+  .venv/bin/python scripts/stopping_report.py "$R/rq3/decisions_lambda$lambda.jsonl" \
+    --fig "results/figures_g5/voi_calibration_$lambda.png"
+done
+```
+
+Exact ladder arguments are in each run's `run.json` under `$DATA_ROOT/results/g5/`. CPU outputs and repeat runs are documented in [RESULTS.md](RESULTS.md).
