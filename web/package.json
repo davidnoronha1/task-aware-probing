@@ -1,0 +1,8 @@
+{
+  "name": "task-aware-probing-web",
+  "private": true,
+  "type": "module",
+  "description": "Static live demo. The page loads @mujoco/mujoco and three from jsDelivr at the versions pinned in index.html; this file only pins the same MuJoCo build for the parity test.",
+  "scripts": { "test": "bun test/parity.mjs" },
+  "devDependencies": { "@mujoco/mujoco": "3.17.0" }
+}

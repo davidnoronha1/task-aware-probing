@@ -1,0 +1,10 @@
+// Static hosting for the live MuJoCo demo in web/ (Cloudflare Workers assets).
+//   bunx wrangler deploy
+{
+  "name": "task-aware-probing",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./web",
+    "not_found_handling": "404-page"
+  }
+}

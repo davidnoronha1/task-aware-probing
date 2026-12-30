@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Task-Aware Physical Probing · live MuJoCo demo</title>
+  <meta name="description" content="A simulated SO-101 arm decides which probes to run on an unfamiliar bottle, live in MuJoCo compiled to WebAssembly.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ccircle cx=%228%22 cy=%228%22 r=%226%22 fill=%22%238fdbeb%22/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+    { "imports": {
+      "@mujoco/mujoco": "https://cdn.jsdelivr.net/npm/@mujoco/mujoco@3.17.0/mujoco.js",
+      "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/controls/"
+    } }
+  </script>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Task-Aware Physical Probing</h1>
+      <p class="lede">A simulated SO-101 arm gets a bottle whose weight, friction and hidden centre of mass it cannot see.
+        Before acting, it can poke the bottle. It runs a probe only when the probe's expected gain in task success beats its cost.</p>
+    </div>
+    <a class="repo" href="https://github.com/davidnoronha1/task-aware-probing">Code &amp; report ↗</a>
+  </header>
+
+  <main>
+    <section class="stage">
+      <div class="viewport"><canvas id="view"></canvas>
+        <div class="overlay">
+          <div id="phase">Loading MuJoCo…</div>
+          <div id="clock"></div>
+        </div>
+        <div class="hint">Drag to orbit · scroll to zoom</div>
+      </div>
+      <div class="belief">
+        <figure><figcaption>Mass <span id="massEst"></span></figcaption><canvas id="massChart" width="300" height="120"></canvas></figure>
+        <figure><figcaption>Friction <span id="fricEst"></span></figcaption><canvas id="fricChart" width="300" height="120"></canvas></figure>
+        <figure><figcaption>Hidden weight position (top view) <span id="comEst"></span></figcaption><canvas id="comChart" width="300" height="120"></canvas></figure>
+      </div>
+      <p class="caption">Belief over 1,000 pre-simulated bottles. Bars and dots show posterior weight, and the orange line or cross marks the true value, which the robot never sees.</p>
+    </section>
+
+    <aside class="panel">
+      <div class="group">
+        <h2>1 · Task</h2>
+        <div class="seg" id="task">
+          <button data-v="lift_place" class="on">Lift &amp; place</button>
+          <button data-v="push_to_target">Push to target</button>
+          <button data-v="carry_tilt">Carry &amp; tilt</button>
+        </div>
+        <p class="note" id="taskNote"></p>
+      </div>
+
+      <div class="group">
+        <h2>2 · Bottle <span class="tag">hidden from the robot</span></h2>
+        <div class="seg small" id="preset">
+          <button data-v="0">Empty</button><button data-v="1">Full</button><button data-v="2">Side-weighted</button><button data-v="r">Random</button>
+        </div>
+        <label>Mass <output id="massOut"></output><input type="range" id="mass" min="50" max="450" step="5"></label>
+        <label>Friction <output id="fricOut"></output><input type="range" id="fric" min="0.2" max="1" step="0.01"></label>
+        <label>Weight offset x <output id="cxOut"></output><input type="range" id="cx" min="-30" max="30" step="1"></label>
+        <label>Weight offset y <output id="cyOut"></output><input type="range" id="cy" min="-15" max="15" step="1"></label>
+        <label class="check"><input type="checkbox" id="reveal" checked> Show the hidden weight</label>
+      </div>
+
+      <div class="group">
+        <h2>3 · Probe selection</h2>
+        <div class="seg" id="policy">
+          <button data-v="task_aware" class="on">Task-aware VOI</button>
+          <button data-v="info_gain">Info gain</button>
+          <button data-v="none">No probing</button>
+          <button data-v="random">Random</button>
+        </div>
+        <p class="note" id="policyNote"></p>
+      </div>
+
+      <div class="run">
+        <button id="go" disabled>Run episode</button>
+        <div class="seg small" id="speed">
+          <button data-v="0.5">½×</button><button data-v="1" class="on">1×</button><button data-v="3">3×</button><button data-v="0">Instant</button>
+        </div>
+        <label class="seed">seed <input type="number" id="seed" value="1" min="0"></label>
+      </div>
+
+      <div class="group">
+        <h2>Decisions</h2>
+        <ol id="trace"><li class="muted">Run an episode to see each probe's value of information.</li></ol>
+      </div>
+
+      <div class="group">
+        <h2>Runs</h2>
+        <table id="history"><thead><tr><th>Task</th><th>Bottle</th><th>Policy</th><th>Probes</th><th>Predicted</th><th>Outcome</th></tr></thead><tbody></tbody></table>
+      </div>
+    </aside>
+  </main>
+
+  <footer>
+    Physics: <a href="https://github.com/google-deepmind/mujoco">MuJoCo</a> 3.17 compiled to WebAssembly, running live in this tab.
+    It uses the same compiled SO-101 scene and controllers as the Python code, and a parity test checks it against the Python simulator.
+    SO-101 model from <a href="https://github.com/TheRobotStudio/SO-ARM100">TheRobotStudio/SO-ARM100</a> (Apache-2.0).
+    Simulation only. Results in the <a href="https://github.com/davidnoronha1/task-aware-probing/blob/master/REPORT.md">report</a>.
+  </footer>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

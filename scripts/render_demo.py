@@ -247,10 +247,12 @@ def render_pair(camera, task, label, theta, sides, lib, rules, writer):
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path("results/demo"))
+    parser.add_argument("--library", type=Path, default=ROOT / "results/libraries/bottle_train.npz",
+                        help="Training library containing bottle objects (scripts/build_library.py)")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     cfg = load_config()
-    library_path = ROOT / "libraries_ro/train.npz"
+    library_path = args.library
     all_shapes = Library.load(library_path)
     lib = all_shapes.subset(all_shapes.shape == "bottle")
     for task in TASKS:

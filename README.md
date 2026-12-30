@@ -2,7 +2,15 @@
 
 A simulated SO-101 robot arm that decides **whether to poke an unfamiliar object, which test to run, and when to stop**, based on how much each test is expected to help with the task it actually has to do next.
 
-<!-- TODO: add a frame or GIF from scripts/render_demo.py (prior-only vs task-aware episode side by side) -->
+**[Live demo →](https://task-aware-probing.neswk.workers.dev)** MuJoCo compiled to WebAssembly runs the same SO-101 scene in your browser. Pick a task and a hidden bottle, then watch the arm score each probe, update its belief and decide when to stop.
+
+| Lift and place | Push to target | Carry and tilt |
+|:---:|:---:|:---:|
+| [![Lift and place: prior only vs task-aware probing](docs/media/lift_place.gif)](docs/media/lift_place.mp4) | [![Push to target: prior only vs task-aware probing](docs/media/push_to_target.gif)](docs/media/push_to_target.mp4) | [![Carry and tilt: prior only vs task-aware probing](docs/media/carry_tilt.gif)](docs/media/carry_tilt.mp4) |
+
+![Final frames of all nine paired episodes](docs/media/comparison_grid.png)
+
+Each clip shows the same bottle and task seed twice. On the left the robot acts on the prior. On the right it first runs the probes that task-aware selection picks. Each clip covers an empty, a full and a side-weighted bottle. The examples were chosen for contrast (`scripts/render_demo.py`), so they illustrate the method and are not a sample of its success rate. Click a clip for the MP4.
 
 ## The idea in plain terms
 
@@ -43,9 +51,35 @@ Full write-up: [`REPORT.md`](REPORT.md). Detailed tables and the CPU replication
 - **Reality-gap world** (`probing/gap/`). Perturbed actuators, sensing and contact, used only at evaluation time and never seen by the belief or planner (enforced by a test).
 - **GPU backend** (`probing/gpu/`, `probing/batched_*.py`). The same probes and tasks on MuJoCo Warp, thousands of worlds in parallel, with a parity script against the CPU reference.
 
+## Live web demo
+
+[![Live demo: carry and tilt on a side-weighted bottle](docs/media/web_demo.png)](https://task-aware-probing.neswk.workers.dev)
+
+**[task-aware-probing.neswk.workers.dev](https://task-aware-probing.neswk.workers.dev)**. In the screenshot, the arm is carrying a side-weighted bottle. It spent its probes on the hidden weight's position and left mass uncertain, because the carry task barely depends on mass.
+
+`web/` is a static page that runs the probing loop live in the browser:
+
+- **Physics.** [`@mujoco/mujoco`](https://www.npmjs.com/package/@mujoco/mujoco) 3.17.0 (DeepMind's WebAssembly build, the same MuJoCo version as the Python code) loads the bottle scene compiled from `probing/sim/scene.py`. The CAD meshes are drawn with three.js but dropped from the physics model: they never collide here and every body has an explicit inertial, so the dynamics are unchanged.
+- **Controllers, probes and tasks** (`web/js/sim.js`) are a line-by-line port of `probing/sim/`. **Belief, VOI selection and planning** (`web/js/decide.js`) port `probing/belief/particle.py`, `probing/selection.py` and `probing/planner.py`. They run over a 1,000-bottle property library exported as float32 tables.
+- **Parity test** (`cd web && bun install && bun test/parity.mjs`). With Python's exact inertial frame, the lift and tilt probes match the Python simulator to rounding. Pushes and tasks are chaotic at floating-point level: a 1e-12 m shift in the centre of mass changes push features by tens of percent, even in Python alone. So for those the test compares noisy 24-run ensembles against `scripts/web/reference_stats.py`. All probe features and task success rates agree within noise.
+
+Rebuild the web assets:
+
+```bash
+.venv/bin/python scripts/build_library.py --shapes bottle --n 1000 --split train --workers 16 --out results/libraries/bottle_train.npz
+pip install fast-simplification numpy-stl   # separate env is fine; only needed for mesh simplification
+python scripts/web/decimate_meshes.py assets/so101/assets /tmp/so101_lo
+.venv/bin/python scripts/web/export_scene.py /tmp/so101_lo web/assets --check-json web/test/reference_check.json
+.venv/bin/python scripts/web/export_library.py results/libraries/bottle_train.npz web/assets
+.venv/bin/python scripts/web/reference_stats.py web/test/reference_stats.json
+bunx wrangler deploy                         # Cloudflare Workers static assets (wrangler.jsonc)
+```
+
+Demo videos: `.venv/bin/python scripts/render_demo.py --library results/libraries/bottle_train.npz --out results/demo`.
+
 ## Tech stack
 
-Python 3.10, MuJoCo 3.17, MuJoCo Warp / NVIDIA Warp (optional GPU backend), NumPy, SciPy, PyTorch, pandas, matplotlib, pytest.
+Python 3.10, MuJoCo 3.17, MuJoCo Warp / NVIDIA Warp (optional GPU backend), NumPy, SciPy, PyTorch, pandas, matplotlib, pytest. Web demo: MuJoCo WebAssembly, three.js, plain ES modules, Cloudflare Workers.
 
 ## Project structure
 
@@ -62,6 +96,9 @@ scripts/        library build, ladders (CPU/GPU), GRU data + training, stopping 
 tests/          pytest suite (CPU; Warp tests run on Warp's CPU device)
 assets/so101/   SO-101 MJCF and meshes (from TheRobotStudio/SO-ARM100)
 results/        report figures (raw results and libraries are not tracked)
+web/            live browser demo (MuJoCo WASM port of the sim and decision stack)
+scripts/web/    asset export and Python reference statistics for the web demo
+docs/media/     demo videos and GIFs
 REPORT.md       technical report
 RESULTS.md      dated results log (CPU and GPU runs)
 GPU_BACKEND.md  design and parity notes for the MuJoCo Warp backend
@@ -86,7 +123,7 @@ The full GPU pipeline (library builds, GRU training, policy ladders, stopping-ru
 
 ## Credits
 
-The SO-101 MJCF model and meshes in `assets/so101/` come from [TheRobotStudio/SO-ARM100](https://github.com/TheRobotStudio/SO-ARM100) (`Simulation/SO101/`) and are distributed under that project's Apache License 2.0; see [`assets/so101/SOURCE.md`](assets/so101/SOURCE.md). Simulation uses [MuJoCo](https://github.com/google-deepmind/mujoco) and [MuJoCo Warp](https://github.com/google-deepmind/mujoco_warp).
+The SO-101 MJCF model and meshes in `assets/so101/` come from [TheRobotStudio/SO-ARM100](https://github.com/TheRobotStudio/SO-ARM100) (`Simulation/SO101/`) and are distributed under that project's Apache License 2.0; see [`assets/so101/SOURCE.md`](assets/so101/SOURCE.md). Simulation uses [MuJoCo](https://github.com/google-deepmind/mujoco) and [MuJoCo Warp](https://github.com/google-deepmind/mujoco_warp). The web demo loads the MuJoCo WebAssembly bindings (Apache-2.0) and [three.js](https://threejs.org) (MIT) from jsDelivr.
 
 ## License
 

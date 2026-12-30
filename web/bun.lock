@@ -1,0 +1,15 @@
+{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "task-aware-probing-web",
+      "devDependencies": {
+        "@mujoco/mujoco": "3.17.0",
+      },
+    },
+  },
+  "packages": {
+    "@mujoco/mujoco": ["@mujoco/mujoco@3.17.0", "", {}, "sha512-0gXUIoedxw1jPAWQC79CC4qU9B3pu0PPa9a4Vt+qGrw4HXFh/KdQhWogybLndOusIGKvzUsU0HG6GgZOvQYj0Q=="],
+  }
+}
