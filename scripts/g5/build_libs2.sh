@@ -1,6 +1,7 @@
 #!/bin/bash
 set -eo pipefail
-cd .
+cd "$(dirname "$0")/../.."
+DATA_ROOT="${DATA_ROOT:-$PWD/data}"
 export TMPDIR=$DATA_ROOT/tmp WARP_CACHE_PATH=$DATA_ROOT/warp_cache PROBING_GPU_MAX_WORLDS=16384
 B="--backend gpu --n-noise-repeats 6 --task-repeats 8 --batch-size 16384"
 F='^Module\|EPA horizon = \|To disable'

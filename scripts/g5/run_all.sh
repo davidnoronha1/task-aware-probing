@@ -1,7 +1,8 @@
 #!/bin/bash
 # G5: final ladders + RQ3 on GPU-built libraries (8 task repeats), GPU execution.
 set -eo pipefail
-cd .
+cd "$(dirname "$0")/../.."
+DATA_ROOT="${DATA_ROOT:-$PWD/data}"
 export TMPDIR=$DATA_ROOT/tmp WARP_CACHE_PATH=$DATA_ROOT/warp_cache PROBING_GPU_MAX_WORLDS=16384
 L=$DATA_ROOT/g5/libs; R=$DATA_ROOT/results/g5; G=$DATA_ROOT/g5/gru
 F='^Module\|EPA horizon = \|To disable'

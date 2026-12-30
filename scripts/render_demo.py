@@ -14,7 +14,7 @@ import sys
 # The GL binding is chosen at import time. Test it in a fresh process.
 if __name__ == "__main__":
     os.environ.update(OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1", LP_NUM_THREADS="2",
-                      TMPDIR="$DATA_ROOT/tmp")
+                      TMPDIR=os.environ.get("TMPDIR", "/tmp"))
     for backend in ("egl", "osmesa"):
         os.environ["MUJOCO_GL"] = backend
         check = subprocess.run([sys.executable, "-c", "import mujoco as m; "
@@ -246,7 +246,7 @@ def render_pair(camera, task, label, theta, sides, lib, rules, writer):
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", type=Path, default=Path("$DATA_ROOT/demo"))
+    parser.add_argument("--out", type=Path, default=Path("results/demo"))
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     cfg = load_config()

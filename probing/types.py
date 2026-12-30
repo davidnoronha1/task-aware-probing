@@ -1,4 +1,4 @@
-"""Shared constants and data types."""
+"""Shared constants and data types. Treat as a stable interface: other modules depend on it."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field

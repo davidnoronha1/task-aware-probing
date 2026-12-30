@@ -225,9 +225,10 @@ ASID (2024) is the Fisher-information counterpart of our information-gain baseli
 
 ## 6. Reproducing
 
-Run from the repository root on the configured CUDA host. The [G5 scripts](scripts/g5/) use project-specific absolute data paths. On another host, adapt those paths and provision writable directories for the libraries, results, temporary files and Warp cache. This sequence builds the libraries, regenerates and trains the GRU, then evaluates the policies and the stopping rule.
+Run from the repository root on the configured CUDA host. The [G5 scripts](scripts/g5/) keep large outputs under `$DATA_ROOT` (default `./data`). Set it to a disk with enough space and provision writable directories for the libraries, results, temporary files and Warp cache. This sequence builds the libraries, regenerates and trains the GRU, then evaluates the policies and the stopping rule.
 
 ```bash
+DATA_ROOT=${DATA_ROOT:-$PWD/data}
 G=$DATA_ROOT/g5
 R=$DATA_ROOT/results/g5
 export TMPDIR=$DATA_ROOT/tmp
