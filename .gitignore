@@ -9,3 +9,4 @@ __pycache__/
 .snap_*/
 .wt_*/
 .warp_cache/
+data/

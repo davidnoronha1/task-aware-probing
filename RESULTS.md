@@ -325,7 +325,7 @@ Takeaways:
   - With the better sigma, information gain is also more efficient, so the earlier nominal-world gap shrank.
   - Information gain's λ grid no longer reaches low costs (its minimum is now about 1.7). **Next:** extend it to 3.2 and 6.4 for full curves.
 - **The gap world now degrades gracefully, and gap 30% passes the reality-gap check (the nominal-physics oracle must lose at least 10 points).**
-  - The nominal-physics oracle loses 8.5 / 30.3 / 7.6 points on lift / push / carry. The 30.3-point push loss alone clears the ≥10-point gate, so 30% is the level to report.
+  - The nominal-physics oracle loses 8.5 / 30.3 / 7.6 points on lift / push / carry. The 30.3-point push loss alone clears the ≥10-point threshold, so 30% is the level to report.
   - Probing methods lose only about 7–11 points.
   - On push, every probing method beats the nominal-physics oracle under the gap (69% against 46% at 30%). Probing in the actual world measures *effective* properties, which partly absorb the model mismatch. This is a nice result for RQ4.
 

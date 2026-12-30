@@ -62,7 +62,10 @@ scripts/        library build, ladders (CPU/GPU), GRU data + training, stopping 
 tests/          pytest suite (CPU; Warp tests run on Warp's CPU device)
 assets/so101/   SO-101 MJCF and meshes (from TheRobotStudio/SO-ARM100)
 results/        report figures (raw results and libraries are not tracked)
-REPORT.md, RESULTS.md, RELATED_WORK.md
+REPORT.md       technical report
+RESULTS.md      dated results log (CPU and GPU runs)
+GPU_BACKEND.md  design and parity notes for the MuJoCo Warp backend
+RELATED_WORK.md related-work notes
 ```
 
 ## Setup
@@ -79,8 +82,12 @@ python3.10 -m venv .venv
 .venv/bin/python scripts/build_library.py --shapes box --n 200 --split train --out results/libraries/train.npz
 ```
 
-The full GPU pipeline (library builds, GRU training, policy ladders, stopping-rule check, figures) is described in section 6 of [`REPORT.md`](REPORT.md). Its shell scripts in `scripts/g5/` use host-specific data paths that need adapting.
+The full GPU pipeline (library builds, GRU training, policy ladders, stopping-rule check, figures) is described in section 6 of [`REPORT.md`](REPORT.md). Its shell scripts in `scripts/g5/` write large outputs under `$DATA_ROOT` (default `./data`) and expect a CUDA GPU.
 
 ## Credits
 
-The SO-101 model and meshes come from [TheRobotStudio/SO-ARM100](https://github.com/TheRobotStudio/SO-ARM100); see [`assets/so101/SOURCE.md`](assets/so101/SOURCE.md) and that repository's licence. This repository does not include its own licence file yet.
+The SO-101 MJCF model and meshes in `assets/so101/` come from [TheRobotStudio/SO-ARM100](https://github.com/TheRobotStudio/SO-ARM100) (`Simulation/SO101/`) and are distributed under that project's Apache License 2.0; see [`assets/so101/SOURCE.md`](assets/so101/SOURCE.md). Simulation uses [MuJoCo](https://github.com/google-deepmind/mujoco) and [MuJoCo Warp](https://github.com/google-deepmind/mujoco_warp).
+
+## License
+
+The code in this repository is released under the [MIT License](LICENSE). The bundled SO-101 assets keep their original Apache-2.0 license.
