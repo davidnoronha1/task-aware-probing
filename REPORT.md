@@ -111,11 +111,15 @@ The study uses these object splits.
 
 ## 3. Results
 
+Success is the percentage of episodes that meet the task's tolerance; higher is better. Probe cost is the summed cost of the probes run, so lower is cheaper. Differences are in percentage points, and bracketed ranges are 95% bootstrap intervals.
+
 ![GPU success versus probe cost for the primary conditions and the wide-box fallback](results/figures_g5/success_vs_cost.png)
+
+*Success (%) against mean probe cost per episode; columns are tasks and rows are belief and world. **Up and to the left is better.** Orange (task-aware) and blue (information gain) dots are λ settings. Baselines: no probing (grey ×), random (grey ▽), all probes (black ◆) and the oracle (green ★, no probes, cost 0). Bands and error bars are 95% bootstrap intervals over test objects. Y ranges differ by column. The bottom row is the wide box with pooled-shape fallback support.*
 
 ### RQ1 — Task-aware selection versus information gain
 
-Success is measured in percent. Probing everything costs 3.5. Parentheses show mean probe cost for task-aware at λ = 0.08.
+Success is measured in percent; higher is better. Probing everything costs 3.5. Parentheses show mean probe cost for task-aware at λ = 0.08. The oracle is a reference, not a competing method.
 
 | Condition | Task | No probing | All probes | Task-aware λ = 0.08 | Oracle |
 | --- | --- | --- | --- | --- | --- |
@@ -134,7 +138,7 @@ Success is measured in percent. Probing everything costs 3.5. Parentheses show m
 
 At matched cost, task-aware leads by **2.0–3.0 percentage points on lift** and **1.7–2.4 on push** across the four primary conditions. Carry ranges from −0.5 to +3.1 points. Ten of twelve paired 95% bootstrap intervals lie above zero, including the borderline GRU gap carry comparison. The nominal PF and gap PF carry intervals include zero. CPU runs show a similar advantage on lift and push. [Full matched-cost table and CPU comparison](RESULTS.md#rq1--success-at-matched-probe-cost)
 
-The table below estimates the cost to reach within two points of all-probes success, using linear interpolation from the λ sweep and the no-probing anchor. Each cell gives task-aware / information gain. A dash means both sweeps fell short.
+The table below estimates the cost to reach within two points of all-probes success, using linear interpolation from the λ sweep and the no-probing anchor. Each cell gives task-aware / information gain; lower is better. A dash means both sweeps fell short.
 
 | Condition | Lift | Push | Carry |
 | --- | --- | --- | --- |
@@ -149,7 +153,9 @@ Task-aware needs less cost in nine cells, while information gain needs less cost
 
 ![GPU probe choice per task](results/figures_g5/probe_choice.png)
 
-On the same 1,500 objects, we compare task-aware at λ = 0.08 with information gain at λ = 0.8. Information gain's per-probe frequencies vary by at most about two percentage points across tasks. Its probe sets can still vary for individual objects when observations or lookahead samples change.
+*Percentage of episodes that ran each probe (colours), per task, for task-aware (left group) and information gain (right group) in each panel. Bars need not sum to 100% because an episode can run several probes.*
+
+On the same 1,500 objects, we compare task-aware at λ = 0.08 with information gain at λ = 0.8. Information gain's per-probe frequencies vary by at most about two percentage points across tasks. Its probe sets can still vary for individual objects when observations or lookahead samples change. In the table, a higher share means probe choice depends more on the task; information gain's share is the floor that noisy readings alone produce.
 
 | Condition | Objects with a different probe set across tasks, task-aware | Information gain |
 | --- | --- | --- |
@@ -164,6 +170,10 @@ For nominal PF, task-aware tilt is selected for 97% of lift episodes and 28% of 
 For the nominal PF, we branched each decision on 900 test objects across three tasks. One branch acts immediately, and each alternative branch runs one remaining probe and then acts. Branches share eight task-execution seeds. Net gain subtracts λ times probe cost from realized success gain. At stop decisions the table shows the probe with the highest predicted net value among those still available.
 
 ![GPU value-of-information calibration at lambda 0.08](results/figures_g5/voi_calibration_0.08.png)
+
+*Predicted gain in task success from one more probe (x, points) against the gain measured by running it and then acting (y). Points are bins with edges at 0, 0.5, 2, 5, 10 and 20 predicted points and include every available probe at every decision, not only the chosen one. The dashed diagonal is perfect calibration; closer is better, and points below it mean the estimate is over-optimistic. Error bars are 95% bootstrap intervals resampled by object and task. Takeaway: realized gain rises with predicted gain but falls short of it.*
+
+In the table, *Continue* rows score the probe the rule chose and *Stop* rows the best remaining probe it declined. Gains are in points. A good stopping rule has realized net above zero when it continues and below zero when it stops.
 
 | λ | Decision | n | Predicted gain | Realized gain [95% CI] | Realized net [95% CI] |
 | --- | --- | --- | --- | --- | --- |
@@ -182,7 +192,7 @@ The CPU draft attributed most of the optimism to selecting actions from noisy tw
 
 **Reality gap.** In the GPU rerun, all-probe success drops by about 4–17 points at gap level 30% across beliefs and tasks. On push, the nominal-physics oracle drops from about 84% to 57%, while the GRU with all probes reaches 74%. On lift, the GRU and oracle score 81.5% and 82.8%. Probe observations reflect the perturbed world, so the belief can favour nominal library objects that behave similarly under the probe. The scripted controller failed at gap levels of 50% and higher in the CPU sweep.
 
-**Unseen shapes.** We compared pooling familiar shapes with precomputing a nominal library of 2,048 objects for each visible new shape. The evaluation set and nominal truth tables were shared. The two mild shapes are medium box and short bottle.
+**Unseen shapes.** We compared pooling familiar shapes with precomputing a nominal library of 2,048 objects for each visible new shape. The evaluation set and nominal truth tables were shared. The two mild shapes are medium box and short bottle. The table gives success in percent with all four probes, plus the oracle for reference; higher is better.
 
 | Shape group | Lift | Push | Carry |
 | --- | --- | --- | --- |

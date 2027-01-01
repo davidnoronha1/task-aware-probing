@@ -6,7 +6,7 @@ The GPU backend runs probes, tasks, library builds and ladder evaluations with `
 
 Environment: `mujoco-warp 3.17.0` and `warp-lang 1.19.0` (matching `mujoco 3.17.0`), on an RTX PRO 6000. Other jobs shared the GPU, leaving about 18 GB free.
 
-**Throughput, idle box scene with CUDA graph capture:**
+**Throughput, idle box scene with CUDA graph capture** (simulation steps summed over all worlds per second; higher is faster):
 
 | Setup | World-steps/s |
 | --- | --- |

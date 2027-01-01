@@ -12,6 +12,8 @@ A simulated SO-101 robot arm that decides **whether to poke an unfamiliar object
 
 Each clip shows the same bottle and task seed twice. On the left the robot acts on the prior. On the right it first runs the probes that task-aware selection picks. Each clip covers an empty, a full and a side-weighted bottle. The examples were chosen for contrast (`scripts/render_demo.py`), so they illustrate the method and are not a sample of its success rate. Click a clip for the MP4.
 
+In the grid of final frames, rows are the empty, full and side-weighted bottles and columns the three tasks. Under each frame: the probes run, the belief's mean mass and centre of mass (CoM), the chosen action (`A` and its index in the task's action table, then its parameters), the outcome, and the scored quantity against its tolerance. That quantity is placement error, push error or yaw, or grip slip; lower is better, and success needs it within the limit. The green disc in push frames is the target.
+
 ## The idea in plain terms
 
 Hand a robot a closed box. It can see the shape, but not how heavy it is, how slippery it is, or whether the weight inside sits off-centre. Those hidden properties decide whether a grasp slips, how far a push sends the box, or whether it twists when tilted.
@@ -30,6 +32,8 @@ The arm has only what cheap hobby servos report: noisy joint encoders and coarse
 
 ## Results (simulation only)
 
+**Reading the numbers.** *Success* is the percentage of episodes that meet the task's tolerance; higher is better. *Probe cost* is the summed cost of the probes run (small lift 1.0, each push 0.5, tilt 1.5, so all four cost 3.5); lower is cheaper. λ is the price charged per unit of cost, so a higher λ means fewer probes. Differences are in percentage points. *Matched cost* compares two selectors by averaging each success-versus-cost curve over the cost range both reach; a positive difference favours task-aware. *PF* is the particle-filter belief, *GRU* the learned belief, *gap 30%* the perturbed reality-gap world, and the *oracle* plans with the true hidden properties but nominal-physics success tables.
+
 Full write-up: [`REPORT.md`](REPORT.md). Detailed tables and the CPU replication: [`RESULTS.md`](RESULTS.md). The main GPU evaluation uses 1,500 held-out objects and three tasks, with probes and actions executed in live simulation.
 
 - **Task-aware probing helps, modestly.** At matched probe cost it beats information gain by a median of 1.9 percentage points. Ten of twelve primary comparisons have paired 95% bootstrap intervals above zero. The sign held in all 27 CPU repeat runs.
@@ -38,9 +42,13 @@ Full write-up: [`REPORT.md`](REPORT.md). Detailed tables and the CPU replication
 - **Under a simulated reality gap** (backlash, mis-scaled load readings, changed contact), a learned belief that uses all probes reaches 74% on push, versus 57% for an oracle that knows the true properties but plans with nominal physics.
 - **Limits:** everything is in simulation, the gain from choosing probes *for the task* is smaller than the gain from probing at all, and wide-box carry stays far below the oracle (40% vs 89%).
 
-![Success versus probe cost for the primary conditions](results/figures_g5/success_vs_cost.png)
+![Success versus probe cost for the four primary conditions and the held-out wide box](results/figures_g5/success_vs_cost.png)
+
+*Success (%, y) against mean probe cost per episode (x) for each task (columns) and belief and world (rows). **Up and to the left is better.** Each dot on the task-aware (orange) and information-gain (blue) curves is one λ setting. Single markers are baselines: no probing (grey ×), random probes (grey ▽), all four probes (black ◆) and the oracle (green ★), which does not probe and so sits at cost 0. Shaded bands and error bars are 95% bootstrap intervals over test objects. Each column has its own y range. The bottom row is the held-out wide box with the pooled-shape belief, where probing can mislead: on push, task-aware falls below no probing. Takeaway: orange sits on or above blue in most panels, with the largest gap at low to mid cost.*
 
 ![Which probes are chosen for each task](results/figures_g5/probe_choice.png)
+
+*Percentage of episodes that ran each probe (y; colours are the four probes) for each task, under task-aware selection (λ = 0.08, left group) and information gain (λ = 0.8, right group), which have similar mean cost. An episode can run several probes, so bars need not sum to 100%. There is no better direction here: the question is whether the mix changes with the task. Takeaway: task-aware changes its probes per task (the PF runs tilt in 97% of lift episodes but 28% of push episodes), while information gain's three groups look nearly identical.*
 
 ## How it works
 
@@ -55,7 +63,7 @@ Full write-up: [`REPORT.md`](REPORT.md). Detailed tables and the CPU replication
 
 [![Live demo: carry and tilt on a side-weighted bottle](docs/media/web_demo.png)](https://task-aware-probing.neswk.workers.dev)
 
-**[task-aware-probing.neswk.workers.dev](https://task-aware-probing.neswk.workers.dev)**. In the screenshot, the arm is carrying a side-weighted bottle. It spent its probes on the hidden weight's position and left mass uncertain, because the carry task barely depends on mass.
+**[task-aware-probing.neswk.workers.dev](https://task-aware-probing.neswk.workers.dev)**. In the screenshot, the arm is carrying a side-weighted bottle. It spent its probes on the hidden weight's position and left mass uncertain, because the carry task barely depends on mass. The histograms are the belief's weights over the 1,000 library bottles, with the orange line or cross at the true value. The bars under *Decisions* are each probe's net value: predicted gain in success minus 0.08 × its cost. The robot runs the highest bar if it is positive, and otherwise acts.
 
 `web/` is a static page that runs the probing loop live in the browser:
 

@@ -2,6 +2,14 @@
 
 Running notes on experiments, newest first. Raw outputs live in `$DATA_ROOT/results/` (not tracked).
 
+**Reading the tables.** Unless a table says otherwise:
+- numbers are task success in percent, and higher is better;
+- a number in brackets after a success value is the mean probe cost per episode (all four probes cost 3.5), and lower is cheaper;
+- Δ and "task-aware minus information gain" are in percentage points at matched cost, and positive favours task-aware;
+- ranges in [ ] or ( ) are 95% bootstrap intervals, and bold marks an interval that excludes zero or, where no interval is given, the value the text discusses;
+- *fixed* or *probe everything* runs all four probes; the *oracle* knows the true hidden properties, plans with nominal-physics success tables, and is a reference rather than a competing method;
+- *PF* is the particle-filter belief, *GRU* the learned belief, and *gap N%* the reality-gap world at level N.
+
 ## 2026-11-27 — G5: GPU rerun with 8-trial tables
 
 The MuJoCo Warp rerun used six noisy probe runs per library feature mean and eight task trials per action (up from two). The GRU was retrained on 60,000 GPU histories. The four primary runs each used the same 1,500 test objects as the CPU study, three tasks, 16 policies and episode seed 0. The four held-out ladders also finished. Outputs, including both stopping-rule runs, are under `$DATA_ROOT/results/g5/`.
@@ -39,6 +47,8 @@ At λ = 0.08 for task-aware and λ = 0.8 for information gain, the fraction of o
 ### RQ3 — Stopping rule and VOI calibration
 
 Nominal PF, 900 objects × three tasks, 16 lookahead samples and eight paired task executions per branch. Values are percentage points with 95% CIs clustered by object and task. The stop rows branch to the remaining probe with the highest predicted net value.
+
+*Continue* scores the probe the rule chose and *Stop* the best remaining probe it declined. A good stopping rule has realized net above zero for Continue and below zero for Stop.
 
 | λ | Decision | n | Predicted gain | Realized gain [95% CI] | Realized net [95% CI] |
 | --- | --- | --- | --- | --- | --- |
@@ -109,6 +119,8 @@ Setup (`scripts/stopping_check.py`):
 
 ![VOI calibration](results/figures_final/voi_calibration_0.08.png)
 
+*CPU run with two-trial success tables. Predicted gain of one more probe (x) against the gain measured by running it and then acting (y), both in points, binned by predicted gain over every available probe at every decision. The dashed diagonal is perfect calibration; closer is better, and points below it are over-optimistic. Error bars are 95% bootstrap intervals resampled by object and task. The G5 version is in [REPORT.md](REPORT.md#rq3--stopping-rule-calibration).*
+
 | λ | Decision | n | Predicted gain | Realized gain (95% CI) | Realized net of λ·cost |
 | --- | --- | --- | --- | --- | --- |
 | 0.08 | Continue: the chosen probe | 5026 | 22.2 | +14.7 (13.7–15.7) | **+7.4** (6.4–8.4) |
@@ -135,7 +147,7 @@ The full per-bin and per-task tables come from `scripts/stopping_report.py <deci
 
 ## 2026-11-26 — Cost to reach near-full-probing success (final runs)
 
-Target: all-probes success − 2 points. Each entry is the interpolated mean cost for task-aware / information gain. These are point estimates with no CI.
+Target: all-probes success − 2 points. Each entry is the interpolated mean cost for task-aware / information gain; lower is better. These are point estimates with no CI.
 
 | Condition | Lift | Push | Carry |
 | --- | --- | --- | --- |
@@ -151,7 +163,7 @@ Task-aware needs 8–64% less cost (median 29%). Probing everything costs 3.5.
 Setup:
 - Same 1500 test objects for every task.
 - Task-aware at λ = 0.08 and information gain at λ = 0.8. These sit at similar mean cost.
-- Each cell is the % of episodes that ran the probe.
+- Each cell is the % of episodes that ran the probe, in lift / push / carry order. There is no better direction; the question is whether the mix changes with the task.
 - Figure: `results/figures_final/probe_choice.png`.
 
 | Condition | Selector | Task | small_lift | centre_push | offcentre_push | tilt | Mean probes |
@@ -247,7 +259,7 @@ Two new options, both off by default:
 - **PF outlier rejection (`--robust`).** If a reading falls outside the predictive noise ellipsoid of every appreciably weighted particle, the belief is left unchanged.
 - **GRU-native lookahead (`--belief gru --robust --gru-histories <sim_train.npz>`).** Lookahead samples training objects from the current GRU belief, appends their *recorded* raw probe sequences to the history, and scores the resulting GRU posteriors. It replaces the PF-feature lookahead, which undervalued `small_lift` under the gap (chosen on 5% of objects, against 65% with native lookahead).
 
-Before → after; each figure averages the three tasks, 300 paired objects per condition:
+Success before → after enabling the options; each figure averages the three tasks, 300 paired objects per condition:
 
 | Belief and selector | Nominal | Gap 30% | Held-out mild | Held-out wide |
 | --- | --- | --- | --- | --- |
